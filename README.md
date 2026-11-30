@@ -26,6 +26,7 @@ Copiá `.env.template` a `.env` y completá los valores:
 | `CORS_ORIGIN` | Origen permitido por CORS (URL del frontend, ej. `http://localhost:5173`) |
 | `DATABASE_URL` | Connection string de PostgreSQL |
 | `JWT_SECRET` | Secreto para firmar/verificar los JWT |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Credenciales del admin inicial para `prisma db seed`. No tienen defaults y la clave debe tener al menos 12 caracteres |
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | Credenciales de Resend para emails |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Credenciales de la DB de prueba de Docker |
 
@@ -50,10 +51,21 @@ La API queda en `http://localhost:8080`, con prefijo global `/api` y Swagger en 
 
 ### Seed de datos
 
+El seed crea el administrador inicial a partir de variables de entorno (no hay credenciales hardcodeadas):
+
+```env
+SEED_ADMIN_EMAIL=admin@tudominio.com
+SEED_ADMIN_PASSWORD=unaClaveDe12Caracteres
+```
+
 ```bash
 pnpm exec prisma db seed
-# crea el admin: admin@pelu / 1234
 ```
+
+- Si faltan las variables, el seed aborta con un mensaje claro.
+- El email debe tener formato válido y la contraseña al menos 12 caracteres.
+- Es idempotente: si el usuario ya existe, **no** se modifica su contraseña.
+- El admin creado queda con `mustChangePassword: true`, por lo que deberá cambiar la clave en su primer login.
 
 ---
 
