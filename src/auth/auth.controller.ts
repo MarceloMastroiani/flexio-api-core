@@ -19,6 +19,7 @@ import { Roles } from '../common/decorators/roles.decorador';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { SafeUser } from './dto/login-auth.dto';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('auth')
 export class AuthController {
@@ -27,6 +28,7 @@ export class AuthController {
   // AUTHENTICATION
   // ============================================================
 
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @UseGuards(LocalAuthGuard)
   @Post('login')
   login(@Request() req: { user: SafeUser }) {
