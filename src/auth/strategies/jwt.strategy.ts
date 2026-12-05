@@ -1,9 +1,10 @@
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { envs } from '../../common/configs/envs';
 import { Role } from '../../../generated/prisma/client';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
+import { PrismaService } from '../../common/prisma/prisma.service';
 
 interface JwtPayload {
   sub: string;
@@ -14,7 +15,7 @@ interface JwtPayload {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(private prisma: PrismaService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -22,12 +23,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: JwtPayload): AuthenticatedUser {
+  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+    });
+    if (!user) {
+      throw new UnauthorizedException();
+    }
+
     return {
       userId: payload.sub,
       email: payload.email,
       role: payload.role,
-      mustChangePassword: payload.mustChangePassword ?? false,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 }

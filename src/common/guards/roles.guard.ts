@@ -34,14 +34,16 @@ export class RolesGuard implements CanActivate {
     // 3. Compara contra el usuario que dejó el JwtStrategy en req.user
     const { user } = context.switchToHttp().getRequest<RequestWithUser>();
 
+    if (!user) return false;
+
     // 4. Si el usuario tiene una contraseña temporal pendiente, no puede
     //    usar el resto de la API hasta cambiarla.
-    if (user?.mustChangePassword) {
+    if (user.mustChangePassword) {
       throw new ForbiddenException(
         'Debés cambiar la contraseña antes de continuar',
       );
     }
 
-    return requiredRoles.some((role) => user?.role === role);
+    return requiredRoles.some((role) => user.role === role);
   }
 }
