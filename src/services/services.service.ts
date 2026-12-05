@@ -22,8 +22,19 @@ export class ServicesService {
     return newService;
   }
 
-  // Find all services
+  // Catálogo público: solo servicios activos
   async findAllServices() {
+    const services = await this.serviceRepository.findAllServices();
+
+    if (!services) {
+      throw new HttpException('No services found', HttpStatus.NOT_FOUND);
+    }
+
+    return services.filter((service) => service.active);
+  }
+
+  // Listado completo para administración (incluye inactivos)
+  async findAllServicesAdmin() {
     const services = await this.serviceRepository.findAllServices();
 
     if (!services) {
