@@ -130,10 +130,13 @@ Todas las rutas llevan el prefijo `/api`.
 ### Servicios (`/api/services`)
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/services` | Lista servicios (catálogo, público) |
-| POST | `/services` | Crea servicio `{ name, price }` |
-| PATCH | `/services/:id` | Actualiza servicio |
-| DELETE | `/services/:id` | Elimina servicio |
+| GET | `/services` | Lista servicios activos (catálogo, público) |
+| GET | `/services/all` | Lista todos los servicios, incluidos inactivos (ADMIN) |
+| POST | `/services` | Crea servicio `{ name, price, active?, duration? }` (ADMIN) |
+| PATCH | `/services/:id` | Actualiza servicio; `active: false` lo desactiva (ADMIN) |
+| DELETE | `/services/:id` | Elimina servicio (ADMIN) |
+
+> `duration` es informativa y no afecta el cálculo de slots (la duración real sale de `Employee.slotMinutes` o `durationMinutes` del turno). Los turnos históricos conservan su servicio aunque luego se desactive.
 
 ### Clientes (`/api/customers`)
 | Método | Ruta | Descripción |

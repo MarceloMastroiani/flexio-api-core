@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -155,6 +156,7 @@ describe('AppointmentsService', () => {
         id: 's1',
         name: 'Corte',
         price: 6500,
+        active: true,
       });
       repo.updateAppointment.mockResolvedValue({ ...existing });
 
@@ -168,6 +170,21 @@ describe('AppointmentsService', () => {
           priceAtTime: 6500,
         }),
       );
+    });
+
+    it('rechaza asignar un servicio inactivo', async () => {
+      repo.findById.mockResolvedValue(existing);
+      services.findOneService.mockResolvedValue({
+        id: 's1',
+        name: 'Corte',
+        price: 6500,
+        active: false,
+      });
+
+      await expect(
+        service.updateAppointment('a1', { serviceId: 's1' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repo.updateAppointment).not.toHaveBeenCalled();
     });
 
     it('al completar usa la transacción que actualiza lastVisitAt', async () => {

@@ -30,10 +30,18 @@ export class ServicesController {
     return this.servicesService.createService(createServiceDto);
   }
 
-  // Lista pública para el formulario de reserva
+  // Lista pública para el formulario de reserva (solo activos)
   @Get()
   findAllServices() {
     return this.servicesService.findAllServices();
+  }
+
+  // Listado completo para administración (incluye inactivos)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Get('all')
+  findAllServicesAdmin() {
+    return this.servicesService.findAllServicesAdmin();
   }
 
   // Edita nombre, duración o precio
