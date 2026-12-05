@@ -17,8 +17,10 @@ import { LocalAuthGuard } from '../common/guards/local-auth.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Roles } from '../common/decorators/roles.decorador';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { SafeUser } from './dto/login-auth.dto';
+import { SafeUser, LoginDto } from './dto/login-auth.dto';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
+import { Throttle } from '@nestjs/throttler';
+import { ApiBody } from '@nestjs/swagger';
 
 @Controller('auth')
 export class AuthController {
@@ -27,7 +29,9 @@ export class AuthController {
   // AUTHENTICATION
   // ============================================================
 
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @UseGuards(LocalAuthGuard)
+  @ApiBody({ type: LoginDto })
   @Post('login')
   login(@Request() req: { user: SafeUser }) {
     return this.authService.login(req.user);

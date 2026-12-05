@@ -44,7 +44,9 @@ export const envs = {
   jwtSecret: envsVars.JWT_SECRET,
   resendApiKey: envsVars.RESEND_API_KEY,
   resendFromEmail: envsVars.RESEND_FROM_EMAIL,
-  corsOrigin: envsVars.CORS_ORIGIN,
+  corsOrigin: envsVars.CORS_ORIGIN.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   businessTimezone: envsVars.BUSINESS_TIMEZONE,
   cancellationCutoffHours: envsVars.CANCELLATION_CUTOFF_HOURS,
 };
