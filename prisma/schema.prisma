@@ -83,6 +83,9 @@ model Service {
   id           String        @id @default(uuid())
   name         String
   price        Decimal
+  active       Boolean       @default(true)
+  // Duración informativa: NO afecta el cálculo de slots.
+  duration     Int?
   appointments Appointment[]
 }
 
