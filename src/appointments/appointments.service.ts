@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -238,10 +239,14 @@ export class AppointmentsService {
       );
     }
 
-    // Si se asigna un servicio, validar que exista y capturar su precio actual
+    // Si se asigna un servicio, validar que exista, esté activo y capturar su precio actual
     const assignedService = dto.serviceId
       ? await this.servicesService.findOneService(dto.serviceId)
       : null;
+
+    if (assignedService && !assignedService.active) {
+      throw new BadRequestException('Cannot assign an inactive service');
+    }
 
     const data: Prisma.AppointmentUpdateInput = {};
 
