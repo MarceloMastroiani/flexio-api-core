@@ -30,7 +30,9 @@ export class AppointmentsRepository {
       where: {
         employeeId,
         status: { in: ['PENDING', 'CONFIRMED'] }, // CANCELLED no bloquea
-        startsAt: { gte: dayStart, lte: dayEnd },
+        // Solapamiento real: empieza antes del fin del día y termina después del inicio.
+        startsAt: { lt: dayEnd },
+        endsAt: { gt: dayStart },
       },
       select: { startsAt: true, endsAt: true },
     });
@@ -107,31 +109,11 @@ export class AppointmentsRepository {
     });
   }
 
-  async findToday(employeeId?: string): Promise<AppointmentWithRelations[]> {
-    const now = new Date();
-    const start = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate(),
-        0,
-        0,
-        0,
-        0,
-      ),
-    );
-    const end = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate() + 1,
-        0,
-        0,
-        0,
-        0,
-      ),
-    );
-
+  async findToday(
+    start: Date,
+    end: Date,
+    employeeId?: string,
+  ): Promise<AppointmentWithRelations[]> {
     return this.prisma.appointment.findMany({
       where: {
         startsAt: { gte: start, lt: end },

@@ -4,6 +4,7 @@ import { Payment, Prisma } from '../../generated/prisma/client';
 import { CreateCashDto } from './dto/create-cash.dto';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { UpdateCashDto } from './dto/update-cash.dto';
+import { resolveRange } from '../reports/helpers/date-range.helper';
 
 @Injectable()
 export class CashRepository {
@@ -34,44 +35,12 @@ export class CashRepository {
   }
 
   async getPaymentsByDate(date: string): Promise<Payment[]> {
-    // Convertir la fecha a un objeto Date
-    const target = new Date(date);
+    // Día local del negocio convertido a intervalo UTC semiabierto.
+    const range = resolveRange({ from: date, to: date });
 
-    if (isNaN(target.getTime())) {
-      throw new HttpException('Invalid date', HttpStatus.BAD_REQUEST);
-    }
-
-    // Obtener el inicio y fin del día en UTC.
-    // EJ: si se pasa '2025-09-15'
-    //  startOfDay: '2025-09-15T00:00:00.000Z'
-    //  startOfNextDay: '2025-09-16T00:00:00.000Z'
-    const startOfDay = new Date(
-      Date.UTC(
-        target.getUTCFullYear(),
-        target.getUTCMonth(),
-        target.getUTCDate(),
-        0,
-        0,
-        0,
-        0,
-      ),
-    );
-    const startOfNextDay = new Date(
-      Date.UTC(
-        target.getUTCFullYear(),
-        target.getUTCMonth(),
-        target.getUTCDate() + 1,
-        0,
-        0,
-        0,
-        0,
-      ),
-    ); // El startOfNextDay es el inicio del día siguiente, para incluir todos los pagos del día especificado
-
-    // Obtener los pagos que se realizaron en el día especificado
     const payments = await this.prisma.payment.findMany({
       where: {
-        paidAt: { gte: startOfDay, lt: startOfNextDay }, // Incluye todos los pagos que se hicieron el día especificado
+        paidAt: { gte: range.fromUtc, lt: range.toUtcExclusive },
       },
       include: {
         appointment: {

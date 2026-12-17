@@ -1,8 +1,11 @@
 // Leer documentación de nest sobre:
 // CRON - https://docs.nestjs.com/techniques/task-scheduling#declarative-cron-jobs
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
+import { DateTime } from 'luxon';
+import { envs } from '../common/configs/envs';
 
 @Injectable()
 export class NotificationsCron {
@@ -12,43 +15,27 @@ export class NotificationsCron {
   ) {}
   private readonly logger = new Logger(NotificationsCron.name);
 
-  // CRON - Se ejecuta cada hora para enviar recordatorios de turnos dentro de las 24 horas
-  // @Cron(CronExpression.EVERY_10_SECONDS) // Ejecuta cada hora: "0 0-23/1 * * *" EVERY_HOUR
+  // CRON - Se ejecuta cada hora para enviar recordatorios de turnos de mañana
+  @Cron(CronExpression.EVERY_HOUR)
   async handleCron() {
     this.logger.log('Cron job executed');
 
-    const now = new Date();
-
-    const startOfTomorrow = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate() + 1,
-        0,
-        0,
-        0,
-        0,
-      ),
-    ); // Fecha de mañana a las 00:00:00
-    const endOfTomorrow = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate() + 1,
-        23,
-        59,
-        59,
-        999,
-      ),
-    ); // Fecha de mañana a las 23:59:59
+    // "Mañana" en la zona horaria del negocio, como intervalo UTC semiabierto.
+    const tomorrow = DateTime.now()
+      .setZone(envs.businessTimezone)
+      .plus({ days: 1 })
+      .startOf('day');
+    const startOfTomorrow = tomorrow.toUTC().toJSDate();
+    const endOfTomorrow = tomorrow.plus({ days: 1 }).toUTC().toJSDate();
 
     const appointments = await this.prisma.appointment.findMany({
       where: {
-        status: 'CONFIRMED',
+        // Las reservas públicas entran como PENDING, por eso también se recuerdan.
+        status: { in: ['PENDING', 'CONFIRMED'] },
         reminderSentAt: null,
         startsAt: {
-          gte: startOfTomorrow, // startsAt >= startOfTomorrow
-          lte: endOfTomorrow, // startsAt <= endOfTomorrow
+          gte: startOfTomorrow,
+          lt: endOfTomorrow,
         },
       },
       include: {

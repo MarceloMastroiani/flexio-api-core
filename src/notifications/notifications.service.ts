@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ResendService } from './resend.service';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { envs } from '../common/configs/envs';
 
 @Injectable()
 export class NotificationsService {
@@ -26,12 +27,15 @@ export class NotificationsService {
 
     await this.resend.sendAppointmentConfirmation(appointment.customer.email, {
       customerName: appointment.customer.name,
-      serviceName: appointment.service?.name ?? 'Servicio',
+      ...(appointment.service ? { serviceName: appointment.service.name } : {}),
       employeeName: appointment.employee.name,
-      date: appointment.startsAt.toLocaleDateString('es-AR'),
+      date: appointment.startsAt.toLocaleDateString('es-AR', {
+        timeZone: envs.businessTimezone,
+      }),
       time: appointment.startsAt.toLocaleTimeString('es-AR', {
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: envs.businessTimezone,
       }),
     });
   }
@@ -53,12 +57,15 @@ export class NotificationsService {
 
     await this.resend.sendAppointmentReminder(appointment.customer.email, {
       customerName: appointment.customer.name,
-      serviceName: appointment.service?.name ?? 'Servicio',
+      ...(appointment.service ? { serviceName: appointment.service.name } : {}),
       employeeName: appointment.employee.name,
-      date: appointment.startsAt.toLocaleDateString('es-AR'),
+      date: appointment.startsAt.toLocaleDateString('es-AR', {
+        timeZone: envs.businessTimezone,
+      }),
       time: appointment.startsAt.toLocaleTimeString('es-AR', {
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: envs.businessTimezone,
       }),
     });
   }
