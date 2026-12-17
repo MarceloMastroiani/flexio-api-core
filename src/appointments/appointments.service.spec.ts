@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -12,6 +13,7 @@ import { EmployeesService } from '../employees/employees.service';
 import { CustomersService } from '../customers/customers.service';
 import { ServicesService } from '../services/services.service';
 import { envs } from '../common/configs/envs';
+import { NotificationsService } from '../notifications/notifications.service';
 
 // Mock parcial del helper de disponibilidad para hacer el test determinista
 vi.mock('./helpers/availability.helper', async (importOriginal) => {
@@ -49,6 +51,7 @@ describe('AppointmentsService', () => {
   };
   const customers = { findOneCustomer: vi.fn() };
   const services = { findOneService: vi.fn() };
+  const notifications = { sendConfirmation: vi.fn() };
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -60,6 +63,7 @@ describe('AppointmentsService', () => {
         { provide: EmployeesService, useValue: employees },
         { provide: CustomersService, useValue: customers },
         { provide: ServicesService, useValue: services },
+        { provide: NotificationsService, useValue: notifications },
       ],
     }).compile();
 
@@ -150,6 +154,62 @@ describe('AppointmentsService', () => {
           startsAt,
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('envía confirmación si el cliente tiene email', async () => {
+      repo.createAppointment.mockResolvedValue({
+        id: 'a1',
+        customer: { email: 'cliente@mail.com' },
+      });
+      notifications.sendConfirmation.mockResolvedValue(undefined);
+
+      await service.createAppointment({
+        customerId: 'c1',
+        employeeId: 'e1',
+        startsAt,
+      });
+      await Promise.resolve();
+
+      expect(notifications.sendConfirmation).toHaveBeenCalledWith('a1');
+    });
+
+    it('no envía confirmación si el cliente no tiene email', async () => {
+      repo.createAppointment.mockResolvedValue({
+        id: 'a1',
+        customer: { email: null },
+      });
+
+      await service.createAppointment({
+        customerId: 'c1',
+        employeeId: 'e1',
+        startsAt,
+      });
+
+      expect(notifications.sendConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('un fallo al enviar confirmación no rompe la reserva', async () => {
+      const errorSpy = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      repo.createAppointment.mockResolvedValue({
+        id: 'a1',
+        customer: { email: 'cliente@mail.com' },
+      });
+      notifications.sendConfirmation.mockRejectedValue(new Error('mail down'));
+
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt,
+        }),
+      ).resolves.toMatchObject({ id: 'a1' });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(errorSpy).toHaveBeenCalled();
+      errorSpy.mockRestore();
     });
 
     it('mapea la violación 23P01 anidada de Prisma a 409', async () => {

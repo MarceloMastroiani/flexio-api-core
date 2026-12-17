@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
@@ -29,6 +30,7 @@ import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { MAX_EXTRA_SLOTS } from './appointments.constants';
 import { isOverlapError } from './helpers/prisma-error.helper';
 import { DateTime } from 'luxon';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export { MAX_EXTRA_SLOTS };
 
@@ -44,11 +46,14 @@ const ALLOWED_STATUS_TRANSITIONS: Record<
 
 @Injectable()
 export class AppointmentsService {
+  private readonly logger = new Logger(AppointmentsService.name);
+
   constructor(
     private readonly appointmentsRepository: AppointmentsRepository,
     private readonly employeesService: EmployeesService,
     private readonly customersService: CustomersService,
     private readonly servicesService: ServicesService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   /**
@@ -178,13 +183,15 @@ export class AppointmentsService {
     }
 
     try {
-      return await this.appointmentsRepository.createAppointment({
+      const created = await this.appointmentsRepository.createAppointment({
         employeeId: createAppointmentDto.employeeId,
         customerId: createAppointmentDto.customerId,
         startsAt,
         endsAt,
         notes: createAppointmentDto.notes ?? undefined,
       });
+      this.notifyConfirmation(created);
+      return created;
     } catch (error) {
       if (isOverlapError(error)) {
         throw new ConflictException(
@@ -192,6 +199,26 @@ export class AppointmentsService {
         );
       }
       throw error;
+    }
+  }
+
+  // Envía la confirmación sin bloquear ni romper la reserva si falla.
+  private notifyConfirmation(appointment: AppointmentWithRelations): void {
+    if (!appointment.customer?.email) {
+      return;
+    }
+    const onError = (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `Error sending confirmation for appointment ${appointment.id}: ${message}`,
+      );
+    };
+    try {
+      void Promise.resolve(
+        this.notificationsService.sendConfirmation(appointment.id),
+      ).catch(onError);
+    } catch (error) {
+      onError(error);
     }
   }
 

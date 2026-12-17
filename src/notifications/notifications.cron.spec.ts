@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { CronExpression } from '@nestjs/schedule';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationsCron } from './notifications.cron';
 import type { PrismaService } from '../common/prisma/prisma.service';
@@ -29,6 +30,19 @@ describe('NotificationsCron', () => {
     vi.useRealTimers();
   });
 
+  it('está programado cada hora con @Cron', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      NotificationsCron.prototype,
+      'handleCron',
+    ) as { value?: object } | undefined;
+    const options = Reflect.getMetadata(
+      'SCHEDULE_CRON_OPTIONS',
+      descriptor?.value ?? {},
+    ) as { cronTime?: string } | undefined;
+
+    expect(options?.cronTime).toBe(CronExpression.EVERY_HOUR);
+  });
+
   it('busca los turnos de mañana en la zona horaria local', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // 2026-08-01 23:30 local (UTC-3) => mañana local es 2026-08-02
@@ -40,7 +54,7 @@ describe('NotificationsCron', () => {
     expect(prisma.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          status: 'CONFIRMED',
+          status: { in: ['PENDING', 'CONFIRMED'] },
           reminderSentAt: null,
           startsAt: {
             gte: new Date('2026-08-02T03:00:00.000Z'),

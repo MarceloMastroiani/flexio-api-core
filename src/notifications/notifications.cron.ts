@@ -1,6 +1,7 @@
 // Leer documentación de nest sobre:
 // CRON - https://docs.nestjs.com/techniques/task-scheduling#declarative-cron-jobs
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
 import { DateTime } from 'luxon';
@@ -14,8 +15,8 @@ export class NotificationsCron {
   ) {}
   private readonly logger = new Logger(NotificationsCron.name);
 
-  // CRON - Se ejecuta cada hora para enviar recordatorios de turnos dentro de las 24 horas
-  // @Cron(CronExpression.EVERY_10_SECONDS) // Ejecuta cada hora: "0 0-23/1 * * *" EVERY_HOUR
+  // CRON - Se ejecuta cada hora para enviar recordatorios de turnos de mañana
+  @Cron(CronExpression.EVERY_HOUR)
   async handleCron() {
     this.logger.log('Cron job executed');
 
@@ -29,7 +30,8 @@ export class NotificationsCron {
 
     const appointments = await this.prisma.appointment.findMany({
       where: {
-        status: 'CONFIRMED',
+        // Las reservas públicas entran como PENDING, por eso también se recuerdan.
+        status: { in: ['PENDING', 'CONFIRMED'] },
         reminderSentAt: null,
         startsAt: {
           gte: startOfTomorrow,

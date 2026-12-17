@@ -19,6 +19,15 @@ import { Injectable } from '@nestjs/common';
 import { Resend } from 'resend';
 import { envs } from '../common/configs/envs';
 
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 @Injectable()
 export class ResendService {
   private resend: Resend;
@@ -85,21 +94,26 @@ export class ResendService {
     to: string,
     data: {
       customerName: string;
-      serviceName: string;
+      serviceName?: string;
       employeeName: string;
       date: string;
       time: string;
     },
   ): Promise<void> {
+    const customerName = escapeHtml(data.customerName);
+    const employeeName = escapeHtml(data.employeeName);
+    const serviceLine = data.serviceName
+      ? `   Servicio:   ${escapeHtml(data.serviceName)}\n`
+      : '';
+
     await this.send(
       to,
       'Confirmación de tu turno — Flexio',
-      `Hola ${data.customerName},
+      `Hola ${customerName},
 
    Tu turno fue confirmado con éxito.
 
-   Servicio:   ${data.serviceName}
-   Profesional: ${data.employeeName}
+${serviceLine}   Profesional: ${employeeName}
    Fecha:      ${data.date}
    Hora:       ${data.time}
 
@@ -111,21 +125,26 @@ export class ResendService {
     to: string,
     data: {
       customerName: string;
-      serviceName: string;
+      serviceName?: string;
       employeeName: string;
       date: string;
       time: string;
     },
   ): Promise<void> {
+    const customerName = escapeHtml(data.customerName);
+    const employeeName = escapeHtml(data.employeeName);
+    const serviceLine = data.serviceName
+      ? `   Servicio:   ${escapeHtml(data.serviceName)}\n`
+      : '';
+
     await this.send(
       to,
       'Recordatorio: tu turno es mañana — Flexio',
-      `Hola ${data.customerName},
+      `Hola ${customerName},
 
    Te recordamos que mañana tenés un turno agendado.
 
-   Servicio:   ${data.serviceName}
-   Profesional: ${data.employeeName}
+${serviceLine}   Profesional: ${employeeName}
    Fecha:      ${data.date}
    Hora:       ${data.time}
 
