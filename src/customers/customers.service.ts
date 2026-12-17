@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { CustomersRepository } from './customers.repository';
-import { HttpException, HttpStatus } from '@nestjs/common';
 
 @Injectable()
 export class CustomersService {
@@ -10,10 +14,7 @@ export class CustomersService {
 
   async createCustomer(createCustomerDto: CreateCustomerDto) {
     if (!createCustomerDto.phone && !createCustomerDto.email) {
-      throw new HttpException(
-        'Debe proporcionar teléfono o email',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw new BadRequestException('Phone or email is required');
     }
 
     // Verificar si el teléfono ya existe
@@ -22,7 +23,7 @@ export class CustomersService {
         createCustomerDto.phone,
       );
       if (verifiedCustomer) {
-        throw new HttpException('Phone already exists', HttpStatus.BAD_REQUEST);
+        throw new BadRequestException('Phone already exists');
       }
     }
     // Verificar si el email ya existe
@@ -31,7 +32,7 @@ export class CustomersService {
         createCustomerDto.email,
       );
       if (verifiedCustomer) {
-        throw new HttpException('Email already exists', HttpStatus.BAD_REQUEST);
+        throw new BadRequestException('Email already exists');
       }
     }
 
@@ -40,37 +41,32 @@ export class CustomersService {
       await this.customersRepository.create(createCustomerDto);
 
     if (!newCustomer) {
-      throw new HttpException(
-        'Failed to create customer',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new InternalServerErrorException('Failed to create customer');
     }
 
     return newCustomer;
   }
 
-  async findAllCustomers() {
-    const customers = await this.customersRepository.findAll();
-
-    if (!customers) {
-      throw new HttpException('No customers found', HttpStatus.NOT_FOUND);
-    }
-
-    return customers;
+  findAllCustomers() {
+    return this.customersRepository.findAll();
   }
 
   async findOneCustomer(id: string) {
     const customer = await this.customersRepository.findById(id);
 
     if (!customer) {
-      throw new HttpException('Customer not found', HttpStatus.NOT_FOUND);
+      throw new NotFoundException('Customer not found');
     }
 
     return customer;
   }
 
-  async findByPhone(phone: string) {
+  findByPhone(phone: string) {
     return this.customersRepository.findByPhone(phone);
+  }
+
+  findByEmail(email: string) {
+    return this.customersRepository.findByEmail(email);
   }
 
   async updateCustomer(id: string, updateCustomerDto: UpdateCustomerDto) {
@@ -80,7 +76,7 @@ export class CustomersService {
     );
 
     if (!updatedCustomer) {
-      throw new HttpException('Customer not found', HttpStatus.NOT_FOUND);
+      throw new NotFoundException('Customer not found');
     }
 
     return updatedCustomer;
@@ -90,7 +86,7 @@ export class CustomersService {
     const removedCustomer = await this.customersRepository.remove(id);
 
     if (!removedCustomer) {
-      throw new HttpException('Customer not found', HttpStatus.NOT_FOUND);
+      throw new NotFoundException('Customer not found');
     }
 
     return removedCustomer;

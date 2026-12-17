@@ -1,8 +1,7 @@
 import {
   ConflictException,
-  HttpException,
-  HttpStatus,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { CreateServiceDto } from './dto/create-service.dto';
@@ -19,10 +18,7 @@ export class ServicesService {
       await this.serviceRepository.createService(createServiceDto);
 
     if (!newService) {
-      throw new HttpException(
-        'Failed to create service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new InternalServerErrorException('Failed to create service');
     }
 
     return newService;
@@ -31,23 +27,12 @@ export class ServicesService {
   // Catálogo público: solo servicios activos
   async findAllServices() {
     const services = await this.serviceRepository.findAllServices();
-
-    if (!services) {
-      throw new HttpException('No services found', HttpStatus.NOT_FOUND);
-    }
-
     return services.filter((service) => service.active);
   }
 
   // Listado completo para administración (incluye inactivos)
   async findAllServicesAdmin() {
-    const services = await this.serviceRepository.findAllServices();
-
-    if (!services) {
-      throw new HttpException('No services found', HttpStatus.NOT_FOUND);
-    }
-
-    return services;
+    return this.serviceRepository.findAllServices();
   }
 
   // Find a service by id
@@ -55,7 +40,7 @@ export class ServicesService {
     const service = await this.serviceRepository.findOneService(id);
 
     if (!service) {
-      throw new HttpException('Service not found', HttpStatus.NOT_FOUND);
+      throw new NotFoundException('Service not found');
     }
 
     return service;
@@ -69,10 +54,7 @@ export class ServicesService {
     );
 
     if (!updatedService) {
-      throw new HttpException(
-        'Failed to update service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new NotFoundException('Service not found');
     }
 
     return updatedService;

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -28,6 +29,17 @@ export class PublicService {
     let customer = await this.customersService.findByPhone(dto.phone);
 
     if (!customer) {
+      if (dto.email) {
+        const customerWithEmail = await this.customersService.findByEmail(
+          dto.email,
+        );
+        if (customerWithEmail) {
+          throw new ConflictException(
+            'Email is already associated with another customer',
+          );
+        }
+      }
+
       customer = await this.customersService.createCustomer({
         name: dto.name,
         phone: dto.phone,

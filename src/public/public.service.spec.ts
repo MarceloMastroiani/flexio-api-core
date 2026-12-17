@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicService } from './public.service';
@@ -10,7 +14,11 @@ describe('PublicService', () => {
   let service: PublicService;
 
   const employees = { findPublicEmployees: vi.fn() };
-  const customers = { findByPhone: vi.fn(), createCustomer: vi.fn() };
+  const customers = {
+    findByPhone: vi.fn(),
+    findByEmail: vi.fn(),
+    createCustomer: vi.fn(),
+  };
   const appointments = {
     createAppointment: vi.fn(),
     findUpcomingByPhone: vi.fn(),
@@ -43,6 +51,7 @@ describe('PublicService', () => {
 
     it('crea el cliente si no existe y reserva el turno', async () => {
       customers.findByPhone.mockResolvedValue(null);
+      customers.findByEmail.mockResolvedValue(null);
       customers.createCustomer.mockResolvedValue({
         id: 'c1',
         name: 'X',
@@ -58,6 +67,20 @@ describe('PublicService', () => {
       expect(appointments.createAppointment).toHaveBeenCalledWith(
         expect.objectContaining({ customerId: 'c1', employeeId: 'e1' }),
       );
+    });
+
+    it('409 si el email pertenece a otro cliente', async () => {
+      customers.findByPhone.mockResolvedValue(null);
+      customers.findByEmail.mockResolvedValue({
+        id: 'c-otro',
+        email: 'ana@mail.com',
+      });
+
+      await expect(
+        service.createBooking({ ...dto, email: 'ana@mail.com' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(customers.createCustomer).not.toHaveBeenCalled();
+      expect(appointments.createAppointment).not.toHaveBeenCalled();
     });
 
     it('reutiliza el cliente existente (no lo vuelve a crear)', async () => {
