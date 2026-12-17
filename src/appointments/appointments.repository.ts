@@ -40,11 +40,14 @@ export class AppointmentsRepository {
     employeeId: string,
     startsAt: Date,
     endsAt: Date,
+    excludeAppointmentId?: string,
   ): Promise<boolean> {
+    const excludeId = excludeAppointmentId ?? '';
     const conflicts = await this.prisma.$queryRaw<{ id: string }[]>`
        SELECT id FROM "Appointment"
        WHERE "employeeId" = ${employeeId}
          AND status IN ('PENDING', 'CONFIRMED')
+         AND (${excludeId}::text = '' OR id <> ${excludeId}::text)
          AND tsrange("startsAt", "endsAt") && tsrange(${startsAt}::timestamp, ${endsAt}::timestamp)
        LIMIT 1
      `;
@@ -199,6 +202,48 @@ export class AppointmentsRepository {
       });
 
       return updated;
+    });
+  }
+
+  // Extiende un turno en una transacción: chequea solapamientos excluyendo el
+  // propio turno y actualiza endsAt/extendedSlots. La constraint de exclusión
+  // de PostgreSQL es la última defensa ante concurrencia.
+  async extendAppointment(
+    id: string,
+    employeeId: string,
+    startsAt: Date,
+    newEndsAt: Date,
+    slotsToAdd: number,
+  ): Promise<AppointmentWithRelations | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const conflicts = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Appointment"
+        WHERE "employeeId" = ${employeeId}
+          AND status IN ('PENDING', 'CONFIRMED')
+          AND id <> ${id}::text
+          AND tsrange("startsAt", "endsAt") && tsrange(${startsAt}::timestamp, ${newEndsAt}::timestamp)
+        LIMIT 1
+      `;
+
+      if (conflicts.length > 0) {
+        return null;
+      }
+
+      return tx.appointment.update({
+        where: { id },
+        data: {
+          endsAt: newEndsAt,
+          extendedSlots: { increment: slotsToAdd },
+        },
+        include: appointmentInclude,
+      });
+    });
+  }
+
+  async findPayment(appointmentId: string) {
+    return this.prisma.payment.findUnique({
+      where: { appointmentId },
+      select: { id: true },
     });
   }
 

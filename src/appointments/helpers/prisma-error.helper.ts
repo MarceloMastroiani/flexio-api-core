@@ -1,0 +1,59 @@
+const EXCLUSION_VIOLATION_CODE = '23P01';
+const OVERLAP_CONSTRAINT = 'no_overlapping_appointments';
+
+function containsOverlapMarker(value: string): boolean {
+  return (
+    value.includes(EXCLUSION_VIOLATION_CODE) ||
+    value.includes(OVERLAP_CONSTRAINT)
+  );
+}
+
+/**
+ * Detecta la violación de la constraint de exclusión de turnos sin depender de
+ * la forma exacta que exponga Prisma/adapter-pg: busca el código 23P01 y el
+ * nombre de la constraint en cualquier parte del error (incluyendo meta/cause).
+ */
+export function isOverlapError(
+  error: unknown,
+  seen: WeakSet<object> = new WeakSet(),
+): boolean {
+  if (typeof error === 'string') {
+    return containsOverlapMarker(error);
+  }
+  if (error === null || error === undefined) {
+    return false;
+  }
+  if (typeof error !== 'object') {
+    return false;
+  }
+  if (seen.has(error)) {
+    return false;
+  }
+  seen.add(error);
+
+  if (Array.isArray(error)) {
+    return error.some((item) => isOverlapError(item, seen));
+  }
+
+  const record = error as Record<string, unknown>;
+  if (
+    record.code === EXCLUSION_VIOLATION_CODE ||
+    (typeof record.code === 'string' && containsOverlapMarker(record.code))
+  ) {
+    return true;
+  }
+
+  for (const key of Object.getOwnPropertyNames(record)) {
+    let value: unknown;
+    try {
+      value = record[key];
+    } catch {
+      continue;
+    }
+    if (isOverlapError(value, seen)) {
+      return true;
+    }
+  }
+
+  return false;
+}
