@@ -3,12 +3,17 @@ import { AppModule } from './app.module';
 import { envs } from './common/configs/envs';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 
 // NOTE: Este proyecto paso a ser core + vertical en uno. Cuando haya un segundo vertical se creará un nuevo core + vertical.
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const logger = new Logger('mainFlexio');
+
+  if (envs.trustProxy > 0) {
+    app.set('trust proxy', envs.trustProxy);
+  }
 
   // ======== Swagger ========
   const config = new DocumentBuilder()

@@ -59,5 +59,6 @@ describe('PublicController', () => {
 
     expect(limitOf('listUpcoming')).toBe(5);
     expect(limitOf('cancel')).toBe(5);
+    expect(limitOf('createBooking')).toBe(10);
   });
 });

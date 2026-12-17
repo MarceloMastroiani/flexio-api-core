@@ -23,6 +23,7 @@ export class PublicController {
   }
 
   // Reserva un turno sin necesidad de estar autenticado
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('appointments')
   createBooking(@Body() dto: CreatePublicAppointmentDto) {
     return this.publicService.createBooking(dto);

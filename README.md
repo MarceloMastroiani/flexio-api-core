@@ -25,7 +25,10 @@ Copiá `.env.template` a `.env` y completá los valores:
 | `PORT` | Puerto de escucha (por defecto `8080`) |
 | `CORS_ORIGIN` | Origen permitido por CORS (URL del frontend, ej. `http://localhost:5173`) |
 | `DATABASE_URL` | Connection string de PostgreSQL |
-| `JWT_SECRET` | Secreto para firmar/verificar los JWT |
+| `JWT_SECRET` | Secreto para firmar/verificar los JWT (mínimo 32 caracteres) |
+| `BUSINESS_TIMEZONE` | Zona horaria del negocio (default `America/Argentina/Buenos_Aires`) |
+| `CANCELLATION_CUTOFF_HOURS` | Anticipación mínima para cancelar un turno (default `2`) |
+| `TRUST_PROXY` | Cantidad de proxies confiables delante de la API (`0` por defecto; si es mayor a 0 se configura `trust proxy` en Express) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Credenciales del admin inicial para `prisma db seed`. No tienen defaults y la clave debe tener al menos 12 caracteres |
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | Credenciales de Resend para emails |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Credenciales de la DB de prueba de Docker |
