@@ -7,6 +7,7 @@ import {
   Param,
   Request,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { CreateAuthDto } from './dto/create-auth.dto';
@@ -83,7 +84,7 @@ export class AuthController {
   @Get(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
-  findOneUser(@Param('id') id: string) {
+  findOneUser(@Param('id', ParseUUIDPipe) id: string) {
     return this.authService.findOneUser(id);
   }
 
@@ -93,7 +94,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   resetPassword(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() resetPasswordDto: ResetPasswordDto,
   ) {
     return this.authService.resetPassword(id, resetPasswordDto);

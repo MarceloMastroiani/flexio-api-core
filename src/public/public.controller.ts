@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PublicService } from './public.service';
 import { CreatePublicAppointmentDto } from './dto/create-public-appointment.dto';
@@ -32,7 +40,10 @@ export class PublicController {
   // Cancela un turno público (valida teléfono y anticipación mínima)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('appointments/:id/cancel')
-  cancel(@Param('id') id: string, @Body() dto: CancelPublicAppointmentDto) {
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CancelPublicAppointmentDto,
+  ) {
     return this.publicService.cancel(id, dto.phone);
   }
 }

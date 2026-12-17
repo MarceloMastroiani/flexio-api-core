@@ -8,6 +8,7 @@ import {
   Delete,
   Request,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
@@ -37,7 +38,7 @@ export class EmployeesController {
   // Vincula un usuario STAFF ya existente.
   @Post(':userId')
   createEmployee(
-    @Param('userId') userId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
     @Body() createEmployeeDto: CreateEmployeeDto,
   ) {
     return this.employeesService.createEmployee(userId, createEmployeeDto);
@@ -52,14 +53,14 @@ export class EmployeesController {
 
   @Patch(':id')
   updateEmployee(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateEmployeeDto: UpdateEmployeeDto,
   ) {
     return this.employeesService.updateEmployee(id, updateEmployeeDto);
   }
 
   @Delete(':id')
-  deleteEmployee(@Param('id') id: string) {
+  deleteEmployee(@Param('id', ParseUUIDPipe) id: string) {
     return this.employeesService.deleteEmployee(id);
   }
 }
