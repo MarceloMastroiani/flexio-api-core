@@ -1,4 +1,10 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateServiceDto } from './dto/create-service.dto';
 import { UpdateServiceDto } from './dto/update-service.dto';
 import { ServicesRepository } from './services.repository';
@@ -73,15 +79,18 @@ export class ServicesService {
   }
 
   async deleteService(id: string) {
-    const deletedService = await this.serviceRepository.deleteService(id);
+    const existing = await this.serviceRepository.findOneService(id);
+    if (!existing) {
+      throw new NotFoundException('Service not found');
+    }
 
-    if (!deletedService) {
-      throw new HttpException(
-        'Failed to delete service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+    const usage = await this.serviceRepository.countAppointmentUsage(id);
+    if (usage > 0) {
+      throw new ConflictException(
+        'Service is used in appointments, deactivate it instead',
       );
     }
 
-    return deletedService;
+    return this.serviceRepository.deleteService(id);
   }
 }

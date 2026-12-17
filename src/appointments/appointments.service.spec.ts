@@ -243,6 +243,44 @@ describe('AppointmentsService', () => {
       );
     });
 
+    it('permite asignar un servicio en un turno COMPLETED', async () => {
+      repo.findById.mockResolvedValue({ ...existing, status: 'COMPLETED' });
+      services.findOneService.mockResolvedValue({
+        id: 's1',
+        name: 'Corte',
+        price: 6500,
+        active: true,
+      });
+      repo.updateAppointment.mockResolvedValue({ ...existing });
+
+      await service.updateAppointment('a1', { serviceId: 's1' });
+
+      expect(repo.updateAppointment).toHaveBeenCalledWith(
+        'a1',
+        expect.objectContaining({ priceAtTime: 6500 }),
+      );
+    });
+
+    it('rechaza asignar un servicio en un turno CANCELLED', async () => {
+      repo.findById.mockResolvedValue({ ...existing, status: 'CANCELLED' });
+
+      await expect(
+        service.updateAppointment('a1', { serviceId: 's1' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(services.findOneService).not.toHaveBeenCalled();
+    });
+
+    it('propaga 404 si el servicio no existe', async () => {
+      repo.findById.mockResolvedValue(existing);
+      services.findOneService.mockRejectedValue(
+        new NotFoundException('Service not found'),
+      );
+
+      await expect(
+        service.updateAppointment('a1', { serviceId: 'missing' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
     it('rechaza asignar un servicio inactivo', async () => {
       repo.findById.mockResolvedValue(existing);
       services.findOneService.mockResolvedValue({

@@ -278,6 +278,12 @@ export class AppointmentsService {
       );
     }
 
+    if (dto.serviceId !== undefined && existing.status === 'CANCELLED') {
+      throw new BadRequestException(
+        'Cannot assign a service to a cancelled appointment',
+      );
+    }
+
     // Si se asigna un servicio, validar que exista, esté activo y capturar su precio actual
     const assignedService = dto.serviceId
       ? await this.servicesService.findOneService(dto.serviceId)
