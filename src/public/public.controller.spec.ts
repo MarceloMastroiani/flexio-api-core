@@ -44,4 +44,20 @@ describe('PublicController', () => {
     await expect(controller.createBooking(dto)).resolves.toEqual({ id: 'a1' });
     expect(publicService.createBooking).toHaveBeenCalledWith(dto);
   });
+
+  it('aplica throttle estricto de 5/min a listUpcoming y cancel', () => {
+    const limitOf = (method: string): unknown => {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        PublicController.prototype,
+        method,
+      ) as { value?: object } | undefined;
+      return Reflect.getMetadata(
+        'THROTTLER:LIMITdefault',
+        descriptor?.value ?? {},
+      ) as unknown;
+    };
+
+    expect(limitOf('listUpcoming')).toBe(5);
+    expect(limitOf('cancel')).toBe(5);
+  });
 });
