@@ -2,9 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 
@@ -13,7 +12,7 @@ import { CreateEmployeeWithUserDto } from './dto/create-employee-with-user.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { EmployeesRepository } from './employees.repository';
 import { AuthService } from '../auth/auth.service';
-import { Prisma } from '../../generated/prisma/client';
+import { hasPrismaErrorCode } from '../common/prisma/prisma-error.util';
 import {
   generateTemporaryPassword,
   hashPassword,
@@ -49,10 +48,7 @@ export class EmployeesService {
         ...(generatedPassword ? { temporaryPassword: plainPassword } : {}),
       };
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
+      if (hasPrismaErrorCode(error, 'P2002')) {
         throw new ConflictException(
           'Ya existe un usuario o empleado con ese email',
         );
@@ -80,7 +76,7 @@ export class EmployeesService {
     // El email del empleado se toma del usuario vinculado (salvo que se envíe y coincida)
     const email = createEmployeeDto.email ?? user.email;
     if (createEmployeeDto.email && createEmployeeDto.email !== user.email) {
-      throw new HttpException('Email does not match', HttpStatus.BAD_REQUEST);
+      throw new BadRequestException('Email does not match');
     }
 
     try {
@@ -90,18 +86,12 @@ export class EmployeesService {
       );
 
       if (!newEmployee) {
-        throw new HttpException(
-          'Failed to create employee',
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
+        throw new InternalServerErrorException('Failed to create employee');
       }
 
       return newEmployee;
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
+      if (hasPrismaErrorCode(error, 'P2002')) {
         throw new ConflictException('Ya existe un empleado con ese email');
       }
       throw error;

@@ -9,6 +9,7 @@ import {
   Query,
   Request,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { AppointmentsService } from './appointments.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
@@ -67,7 +68,7 @@ export class AppointmentsController {
   // Próximos slots libres para extender el turno (STAFF solo sus turnos).
   @Get(':id/extendable')
   getExtendable(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Request() req: { user: AuthenticatedUser },
   ) {
     return this.appointmentsService.getExtendable(id, req.user);
@@ -78,7 +79,7 @@ export class AppointmentsController {
   // Extiende el turno sumando slots contiguos (STAFF solo sus turnos).
   @Patch(':id/extend')
   extendAppointment(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ExtendAppointmentDto,
     @Request() req: { user: AuthenticatedUser },
   ) {
@@ -90,7 +91,7 @@ export class AppointmentsController {
   // Actualiza estado / servicio / duración de un turno (privado).
   @Patch(':id')
   updateAppointment(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateAppointmentDto: UpdateAppointmentDto,
     @Request() req: { user: AuthenticatedUser },
   ) {
@@ -105,7 +106,7 @@ export class AppointmentsController {
   @Roles('ADMIN')
   // Elimina un turno (privado)
   @Delete(':id')
-  removeAppointment(@Param('id') id: string) {
+  removeAppointment(@Param('id', ParseUUIDPipe) id: string) {
     return this.appointmentsService.removeAppointment(id);
   }
 }

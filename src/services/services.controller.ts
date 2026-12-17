@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { ServicesService } from './services.service';
@@ -52,7 +53,7 @@ export class ServicesController {
   @Roles('ADMIN')
   @Patch(':id')
   updateService(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateServiceDto: UpdateServiceDto,
   ) {
     return this.servicesService.updateService(id, updateServiceDto);
@@ -62,7 +63,7 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Delete(':id')
-  deleteService(@Param('id') id: string) {
+  deleteService(@Param('id', ParseUUIDPipe) id: string) {
     return this.servicesService.deleteService(id);
   }
 }
