@@ -152,6 +152,21 @@ describe('AppointmentsService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
+    it('mapea la violación 23P01 anidada de Prisma a 409', async () => {
+      repo.createAppointment.mockRejectedValue({
+        code: 'P2010',
+        meta: { driverAdapterError: { cause: { code: '23P01' } } },
+      });
+
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt,
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
     it('rechaza un turno en el pasado', async () => {
       await expect(
         service.createAppointment({

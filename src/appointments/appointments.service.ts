@@ -27,6 +27,7 @@ import { resolveRange } from '../reports/helpers/date-range.helper';
 import { envs } from '../common/configs/envs';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { MAX_EXTRA_SLOTS } from './appointments.constants';
+import { isOverlapError } from './helpers/prisma-error.helper';
 
 export { MAX_EXTRA_SLOTS };
 
@@ -184,7 +185,7 @@ export class AppointmentsService {
         notes: createAppointmentDto.notes ?? undefined,
       });
     } catch (error) {
-      if (this.isOverlapError(error)) {
+      if (isOverlapError(error)) {
         throw new ConflictException(
           'That time slot is already occupied for this employee',
         );
@@ -379,7 +380,7 @@ export class AppointmentsService {
       }
       return updated;
     } catch (error) {
-      if (this.isOverlapError(error)) {
+      if (isOverlapError(error)) {
         throw new ConflictException(
           'That time slot is already occupied for this employee',
         );
@@ -497,7 +498,7 @@ export class AppointmentsService {
       }
       return updated;
     } catch (error) {
-      if (this.isOverlapError(error)) {
+      if (isOverlapError(error)) {
         throw new ConflictException('Next slot is already occupied');
       }
       throw error;
@@ -549,16 +550,5 @@ export class AppointmentsService {
     }
 
     return deletedAppointment;
-  }
-
-  private isOverlapError(error: unknown): boolean {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
-      return false;
-    }
-    const message = (error.meta as { message?: unknown } | undefined)?.message;
-    return (
-      typeof message === 'string' &&
-      message.includes('no_overlapping_appointments')
-    );
   }
 }
