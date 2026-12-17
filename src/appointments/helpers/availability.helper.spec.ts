@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { calculateAvailableSlots } from './availability.helper';
+import {
+  calculateAvailableSlots,
+  isWithinWorkingHours,
+} from './availability.helper';
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const BEFORE = new Date('2026-11-24T00:00:00.000Z');
@@ -96,5 +99,59 @@ describe('calculateAvailableSlots', () => {
     );
 
     expect(slots.every((s) => new Date(s.start) >= now)).toBe(true);
+  });
+});
+
+describe('isWithinWorkingHours', () => {
+  const workingHours = {
+    wed: [
+      { start: '09:00', end: '11:00' },
+      { start: '14:00', end: '16:00' },
+    ],
+  };
+
+  it('acepta un intervalo dentro de un rango', () => {
+    // miércoles 2026-11-25 09:00-10:00 local (-03)
+    expect(
+      isWithinWorkingHours(
+        workingHours,
+        new Date('2026-11-25T12:00:00.000Z'),
+        new Date('2026-11-25T13:00:00.000Z'),
+        TZ,
+      ),
+    ).toBe(true);
+  });
+
+  it('rechaza un intervalo que cruza el fin de un rango', () => {
+    expect(
+      isWithinWorkingHours(
+        workingHours,
+        new Date('2026-11-25T13:30:00.000Z'), // 10:30 local
+        new Date('2026-11-25T14:30:00.000Z'), // 11:30 local
+        TZ,
+      ),
+    ).toBe(false);
+  });
+
+  it('rechaza un intervalo que cruza dos rangos del mismo día', () => {
+    expect(
+      isWithinWorkingHours(
+        workingHours,
+        new Date('2026-11-25T13:00:00.000Z'), // 10:00 local
+        new Date('2026-11-25T18:00:00.000Z'), // 15:00 local
+        TZ,
+      ),
+    ).toBe(false);
+  });
+
+  it('rechaza un día sin disponibilidad', () => {
+    expect(
+      isWithinWorkingHours(
+        workingHours,
+        new Date('2026-11-26T12:00:00.000Z'),
+        new Date('2026-11-26T13:00:00.000Z'),
+        TZ,
+      ),
+    ).toBe(false);
   });
 });

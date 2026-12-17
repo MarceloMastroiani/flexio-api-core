@@ -123,16 +123,57 @@ describe('PublicService', () => {
       });
       expect(res.items[1]).toMatchObject({ id: 'a2', cancellable: false });
     });
+
+    it('devuelve la misma forma para teléfono inexistente o sin turnos', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-08-01T12:00:00Z'));
+
+      appointments.findUpcomingByPhone.mockResolvedValue([]);
+      const empty = await service.listUpcoming('123');
+      const missing = await service.listUpcoming('999');
+
+      expect(empty).toEqual(missing);
+      expect(Object.keys(empty)).toEqual(['items']);
+      expect(empty.items).toEqual([]);
+    });
+
+    it('solo expone los campos necesarios de cada turno', async () => {
+      appointments.findUpcomingByPhone.mockResolvedValue([
+        {
+          id: 'a1',
+          startsAt: new Date('2026-08-01T20:00:00Z'),
+          endsAt: new Date('2026-08-01T20:30:00Z'),
+          status: 'CONFIRMED',
+          employee: { name: 'Nito', email: 'nito@mail.com' },
+          customer: { phone: '123' },
+          notes: 'secreto',
+        },
+      ]);
+
+      const res = await service.listUpcoming('123');
+
+      expect(Object.keys(res.items[0]!)).toEqual([
+        'id',
+        'startsAt',
+        'endsAt',
+        'status',
+        'employeeName',
+        'cancellable',
+      ]);
+    });
   });
 
   describe('cancel', () => {
     afterEach(() => vi.useRealTimers());
 
-    it('404 si no existe o el teléfono no coincide', async () => {
+    it('404 genérico si no existe o el teléfono no coincide', async () => {
       appointments.findByIdAndPhone.mockResolvedValue(null);
 
       await expect(service.cancel('a1', '123')).rejects.toBeInstanceOf(
         NotFoundException,
+      );
+      await expect(service.cancel('a1', '999')).rejects.toThrow(
+        'Appointment not found',
       );
     });
 

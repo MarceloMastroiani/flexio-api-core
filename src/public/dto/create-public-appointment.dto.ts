@@ -1,18 +1,17 @@
 import {
   IsDateString,
   IsEmail,
-  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
-  Max,
-  Min,
+  MaxLength,
 } from 'class-validator';
 
 export class CreatePublicAppointmentDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   name!: string;
 
   @IsString()
@@ -30,12 +29,7 @@ export class CreatePublicAppointmentDto {
   startsAt!: string;
 
   @IsOptional()
-  @IsInt()
-  @Min(5)
-  @Max(480)
-  durationMinutes?: number | undefined;
-
-  @IsOptional()
   @IsString()
+  @MaxLength(500)
   notes?: string | undefined;
 }

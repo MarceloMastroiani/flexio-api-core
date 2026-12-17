@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 
-type TimeRange = { start: string; end: string };
-type WorkingHours = Record<string, TimeRange[]>; // { "mon": [{start, end}, {start, end}] }
+export type TimeRange = { start: string; end: string };
+export type WorkingHours = Record<string, TimeRange[] | undefined>; // { "mon": [{start, end}, {start, end}] }
 
 interface BusyRange {
   start: Date;
@@ -107,4 +107,47 @@ export function calculateAvailableSlots(
   }
 
   return allSlots;
+}
+
+/**
+ * Indica si el intervalo [start, end] cae completo dentro de UN mismo rango
+ * horario del empleado, evaluado en la zona horaria del negocio.
+ */
+export function isWithinWorkingHours(
+  availability: WorkingHours,
+  start: Date,
+  end: Date,
+  timezone: string,
+): boolean {
+  if (
+    !(start instanceof Date) ||
+    !(end instanceof Date) ||
+    Number.isNaN(start.getTime()) ||
+    Number.isNaN(end.getTime()) ||
+    end.getTime() <= start.getTime()
+  ) {
+    return false;
+  }
+
+  const startLocal = DateTime.fromJSDate(start, { zone: timezone });
+  if (!startLocal.isValid) {
+    return false;
+  }
+
+  const dayKey = DAY_KEYS[startLocal.weekday - 1]!;
+  const dayRanges = availability[dayKey];
+  if (!dayRanges || dayRanges.length === 0) {
+    return false;
+  }
+
+  const day = startLocal.startOf('day');
+  return dayRanges.some((range) => {
+    try {
+      const rangeStart = timeToUtc(day, range.start);
+      const rangeEnd = timeToUtc(day, range.end);
+      return start >= rangeStart && end <= rangeEnd;
+    } catch {
+      return false;
+    }
+  });
 }

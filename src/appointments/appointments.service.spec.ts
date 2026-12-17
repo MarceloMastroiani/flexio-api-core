@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppointmentsService } from './appointments.service';
 import { AppointmentsRepository } from './appointments.repository';
 import { EmployeesService } from '../employees/employees.service';
@@ -13,10 +13,15 @@ import { CustomersService } from '../customers/customers.service';
 import { ServicesService } from '../services/services.service';
 import { envs } from '../common/configs/envs';
 
-// Mock del helper de disponibilidad para hacer el test determinista
-vi.mock('./helpers/availability.helper', () => ({
-  calculateAvailableSlots: vi.fn(),
-}));
+// Mock parcial del helper de disponibilidad para hacer el test determinista
+vi.mock('./helpers/availability.helper', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('./helpers/availability.helper')>();
+  return {
+    ...actual,
+    calculateAvailableSlots: vi.fn(),
+  };
+});
 
 import { calculateAvailableSlots } from './helpers/availability.helper';
 
@@ -60,17 +65,28 @@ describe('AppointmentsService', () => {
   });
 
   describe('createAppointment', () => {
-    const startsAt = '2026-12-02T10:00:00.000Z';
+    // Miércoles 2026-12-02; ahora fijado el martes 2026-12-01.
+    const startsAt = '2026-12-02T12:00:00.000Z'; // 09:00 local (-03)
+    const employee = {
+      id: 'e1',
+      slotMinutes: 30,
+      availability: { wed: [{ start: '09:00', end: '11:00' }] },
+    };
 
-    it('usa slotMinutes del empleado como duración por defecto', async () => {
-      employees.findOneEmployee.mockResolvedValue({
-        id: 'e1',
-        slotMinutes: 30,
-      });
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-01T12:00:00.000Z'));
+      employees.findOneEmployee.mockResolvedValue(employee);
       customers.findOneCustomer.mockResolvedValue({ id: 'c1', name: 'X' });
       repo.checkAvailability.mockResolvedValue(true);
       repo.createAppointment.mockResolvedValue({ id: 'a1' });
+    });
 
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('usa slotMinutes del empleado como duración por defecto', async () => {
       await service.createAppointment({
         customerId: 'c1',
         employeeId: 'e1',
@@ -80,20 +96,12 @@ describe('AppointmentsService', () => {
       expect(repo.createAppointment).toHaveBeenCalledWith(
         expect.objectContaining({
           startsAt: new Date(startsAt),
-          endsAt: new Date('2026-12-02T10:30:00.000Z'),
+          endsAt: new Date('2026-12-02T12:30:00.000Z'),
         }),
       );
     });
 
     it('usa durationMinutes si se envía', async () => {
-      employees.findOneEmployee.mockResolvedValue({
-        id: 'e1',
-        slotMinutes: 30,
-      });
-      customers.findOneCustomer.mockResolvedValue({ id: 'c1', name: 'X' });
-      repo.checkAvailability.mockResolvedValue(true);
-      repo.createAppointment.mockResolvedValue({ id: 'a1' });
-
       await service.createAppointment({
         customerId: 'c1',
         employeeId: 'e1',
@@ -103,17 +111,22 @@ describe('AppointmentsService', () => {
 
       expect(repo.createAppointment).toHaveBeenCalledWith(
         expect.objectContaining({
-          endsAt: new Date('2026-12-02T11:00:00.000Z'),
+          endsAt: new Date('2026-12-02T13:00:00.000Z'),
         }),
       );
     });
 
+    it('acepta un slot válido', async () => {
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt,
+        }),
+      ).resolves.toEqual({ id: 'a1' });
+    });
+
     it('lanza 409 si el horario está ocupado', async () => {
-      employees.findOneEmployee.mockResolvedValue({
-        id: 'e1',
-        slotMinutes: 30,
-      });
-      customers.findOneCustomer.mockResolvedValue({ id: 'c1', name: 'X' });
       repo.checkAvailability.mockResolvedValue(false);
 
       await expect(
@@ -135,6 +148,59 @@ describe('AppointmentsService', () => {
           startsAt,
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('rechaza un turno en el pasado', async () => {
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt: '2026-11-30T12:00:00.000Z',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rechaza un turno fuera del horario laboral', async () => {
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt: '2026-12-02T15:00:00.000Z', // 12:00 local
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rechaza un turno que cruza el fin del rango horario', async () => {
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt: '2026-12-02T13:30:00.000Z', // 10:30 local
+          durationMinutes: 60, // hasta 11:30 local
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rechaza una duración que no es múltiplo de slotMinutes', async () => {
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt,
+          durationMinutes: 45,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rechaza una duración mayor a 1 + MAX_EXTRA_SLOTS slots', async () => {
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt,
+          durationMinutes: 30 * 6,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 

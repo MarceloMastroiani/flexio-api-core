@@ -39,7 +39,6 @@ export class PublicService {
       customerId: customer.id,
       employeeId: dto.employeeId,
       startsAt: dto.startsAt,
-      durationMinutes: dto.durationMinutes,
       notes: dto.notes,
     });
   }

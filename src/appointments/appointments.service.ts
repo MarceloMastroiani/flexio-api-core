@@ -19,10 +19,16 @@ import { ServicesService } from '../services/services.service';
 import { Prisma } from '../../generated/prisma/client';
 import { GetAvailableSlotsDto } from './dto/get-available-slots.dto';
 import { FindAppointmentsQueryDto } from './dto/find-appointments-query.dto';
-import { calculateAvailableSlots } from './helpers/availability.helper';
+import {
+  calculateAvailableSlots,
+  isWithinWorkingHours,
+  type WorkingHours,
+} from './helpers/availability.helper';
 import { resolveRange } from '../reports/helpers/date-range.helper';
 import { envs } from '../common/configs/envs';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
+
+export const MAX_EXTRA_SLOTS = 4;
 
 @Injectable()
 export class AppointmentsService {
@@ -109,11 +115,43 @@ export class AppointmentsService {
       throw new NotFoundException('Customer not found');
     }
 
-    const durationMinutes =
-      createAppointmentDto.durationMinutes ?? employee.slotMinutes;
+    const slotMinutes = employee.slotMinutes;
+    const durationMinutes = createAppointmentDto.durationMinutes ?? slotMinutes;
+    const slots = durationMinutes / slotMinutes;
+
+    if (
+      !Number.isInteger(durationMinutes) ||
+      !Number.isInteger(slots) ||
+      slots < 1 ||
+      slots > 1 + MAX_EXTRA_SLOTS
+    ) {
+      throw new BadRequestException(
+        `Duration must be a multiple of ${slotMinutes} minutes, between 1 and ${1 + MAX_EXTRA_SLOTS} slots`,
+      );
+    }
 
     const startsAt = new Date(createAppointmentDto.startsAt);
+    if (Number.isNaN(startsAt.getTime())) {
+      throw new BadRequestException('Invalid startsAt');
+    }
+    if (startsAt.getTime() < Date.now()) {
+      throw new BadRequestException('Appointment cannot be in the past');
+    }
+
     const endsAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
+
+    if (
+      !isWithinWorkingHours(
+        employee.availability as WorkingHours,
+        startsAt,
+        endsAt,
+        envs.businessTimezone,
+      )
+    ) {
+      throw new BadRequestException(
+        'Appointment is outside employee working hours',
+      );
+    }
 
     const isAvailable = await this.appointmentsRepository.checkAvailability(
       createAppointmentDto.employeeId,
@@ -138,7 +176,7 @@ export class AppointmentsService {
     } catch (error) {
       if (this.isOverlapError(error)) {
         throw new ConflictException(
-          'Ese horario ya está ocupado para este empleado',
+          'That time slot is already occupied for this employee',
         );
       }
       throw error;

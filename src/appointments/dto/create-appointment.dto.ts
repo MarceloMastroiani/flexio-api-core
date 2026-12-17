@@ -5,7 +5,6 @@ import {
   IsString,
   IsInt,
   Min,
-  Max,
 } from 'class-validator';
 
 export interface CreateAppointmentParams {
@@ -26,8 +25,7 @@ export class CreateAppointmentDto {
   // Duración del turno en minutos. Si no se envía, se usa el slotMinutes del empleado.
   @IsOptional()
   @IsInt()
-  @Min(5)
-  @Max(480)
+  @Min(1)
   durationMinutes?: number | undefined;
 
   @IsDateString()

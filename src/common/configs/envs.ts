@@ -12,6 +12,7 @@ interface EnvVars {
   CORS_ORIGIN: string;
   BUSINESS_TIMEZONE: string;
   CANCELLATION_CUTOFF_HOURS: number;
+  TRUST_PROXY: number;
 }
 
 const DEFAULT_TIMEZONE = 'America/Argentina/Buenos_Aires';
@@ -20,7 +21,7 @@ const DEFAULT_CANCELLATION_CUTOFF_HOURS = 2;
 const envsSchema = Joi.object({
   PORT: Joi.number().required(),
   DATABASE_URL: Joi.string().required(),
-  JWT_SECRET: Joi.string().required(),
+  JWT_SECRET: Joi.string().min(32).required(),
   RESEND_API_KEY: Joi.string().required(),
   RESEND_FROM_EMAIL: Joi.string().email().required(),
   CORS_ORIGIN: Joi.string().required(),
@@ -28,6 +29,7 @@ const envsSchema = Joi.object({
   CANCELLATION_CUTOFF_HOURS: Joi.number()
     .min(0)
     .default(DEFAULT_CANCELLATION_CUTOFF_HOURS),
+  TRUST_PROXY: Joi.number().integer().min(0).default(0),
 }).unknown(true);
 
 const result = envsSchema.validate(process.env);
@@ -49,4 +51,5 @@ export const envs = {
     .filter(Boolean),
   businessTimezone: envsVars.BUSINESS_TIMEZONE,
   cancellationCutoffHours: envsVars.CANCELLATION_CUTOFF_HOURS,
+  trustProxy: envsVars.TRUST_PROXY,
 };
