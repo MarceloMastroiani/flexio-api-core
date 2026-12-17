@@ -33,7 +33,6 @@ export class CashController {
     return this.cashService.createPayments(appointmentId, createCashDto);
   }
 
-  // TODO: Completar una vez terminado el Appointment
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Get('payments/day')
@@ -41,7 +40,6 @@ export class CashController {
     return this.cashService.dailyPayments(date);
   }
 
-  // TODO: Completar una vez terminado el Appointment
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Get('payments/cash-close')
@@ -60,16 +58,16 @@ export class CashController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
-  @Get(':id')
-  findOnePayment(@Param('id') id: string) {
-    return this.cashService.findById(id);
+  @Get('appointment/:appointmentId')
+  findPaymentsByAppointmentId(@Param('appointmentId') appointmentId: string) {
+    return this.cashService.findByAppointmentId(appointmentId);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
-  @Get('appointment/:appointmentId')
-  findPaymentsByAppointmentId(@Param('appointmentId') appointmentId: string) {
-    return this.cashService.findByAppointmentId(appointmentId);
+  @Get(':id')
+  findOnePayment(@Param('id') id: string) {
+    return this.cashService.findById(id);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

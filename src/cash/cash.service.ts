@@ -1,8 +1,16 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateCashDto } from './dto/create-cash.dto';
 import { UpdateCashDto } from './dto/update-cash.dto';
 import { CashRepository } from './cash.repository';
-import { HttpStatus } from '@nestjs/common';
+import { hasPrismaErrorCode } from '../common/prisma/prisma-error.util';
+
+const UNIQUE_VIOLATION = 'P2002';
+const RECORD_NOT_FOUND = 'P2025';
 
 @Injectable()
 export class CashService {
@@ -10,65 +18,66 @@ export class CashService {
 
   // Create a new payment for the given appointment
   async createPayments(appointmentId: string, createCashDto: CreateCashDto) {
-    const newPayment = await this.cashRepository.createPayment(
-      appointmentId,
-      createCashDto,
-    );
+    const appointment =
+      await this.cashRepository.findAppointmentForPayment(appointmentId);
 
-    if (!newPayment) {
-      throw new HttpException(
-        'Failed to create payment',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+    if (!appointment) {
+      throw new NotFoundException('Appointment not found');
+    }
+
+    if (appointment.status === 'CANCELLED') {
+      throw new BadRequestException(
+        'Cannot register a payment for a cancelled appointment',
       );
     }
 
-    return newPayment;
+    if (appointment.payment) {
+      throw new ConflictException('Appointment already has a payment');
+    }
+
+    let amount = createCashDto.amount;
+    if (amount === undefined) {
+      if (
+        appointment.priceAtTime === null ||
+        appointment.priceAtTime === undefined
+      ) {
+        throw new BadRequestException(
+          'amount is required when the appointment has no service',
+        );
+      }
+      amount = Number(appointment.priceAtTime);
+    }
+
+    try {
+      return await this.cashRepository.createPayment(appointmentId, {
+        amount,
+        method: createCashDto.method,
+        notes: createCashDto.notes ?? null,
+      });
+    } catch (error) {
+      if (hasPrismaErrorCode(error, UNIQUE_VIOLATION)) {
+        throw new ConflictException('Appointment already has a payment');
+      }
+      throw error;
+    }
   }
 
   // Traer todos los pagos de un día con la fecha que se proporciona
   // cobros del día
-  async dailyPayments(date: string) {
-    const paymentsDate = await this.cashRepository.getPaymentsByDate(date);
-
-    if (!paymentsDate || paymentsDate.length === 0) {
-      throw new HttpException(
-        'Failed to get payments',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    return paymentsDate;
+  dailyPayments(date: string) {
+    return this.cashRepository.getPaymentsByDate(date);
   }
 
-  // Get the cash close for the given date
-  // Resumen del cierre de caja
-  async getCashClose(date: string) {
-    const cashClose = await this.cashRepository.getCashClose(date);
-
-    if (!cashClose) {
-      throw new HttpException(
-        'Failed to get cash close',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    return cashClose;
+  // Resumen del cierre de caja para la fecha indicada
+  getCashClose(date: string) {
+    return this.cashRepository.getCashClose(date);
   }
 
   // ========================================================== //
 
   // Get all payments for the given date
-  async findAllPayments() {
-    const payments = await this.cashRepository.getAllPayments();
-
-    if (!payments || payments.length === 0) {
-      throw new HttpException(
-        'Failed to get payments',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    return payments;
+  findAllPayments() {
+    return this.cashRepository.getAllPayments();
   }
 
   // Get a payment by its ID
@@ -76,58 +85,59 @@ export class CashService {
     const paymentById = await this.cashRepository.getPaymentById(id);
 
     if (!paymentById) {
-      throw new HttpException(
-        'Failed to get payment',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new NotFoundException('Payment not found');
     }
 
     return paymentById;
   }
 
   // Get all payments for the given appointment ID
-  async findByAppointmentId(appointmentId: string) {
-    const paymentsByAppointmentId =
-      await this.cashRepository.getPaymentsByAppointmentId(appointmentId);
-
-    if (!paymentsByAppointmentId || paymentsByAppointmentId.length === 0) {
-      throw new HttpException(
-        'Failed to get payments',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    return paymentsByAppointmentId;
+  findByAppointmentId(appointmentId: string) {
+    return this.cashRepository.getPaymentsByAppointmentId(appointmentId);
   }
 
   // Update a payment by its ID
   async updatePayment(id: string, updateCashDto: UpdateCashDto) {
-    const updatedPayment = await this.cashRepository.updatePayment(
-      id,
-      updateCashDto,
-    );
-
-    if (!updatedPayment) {
-      throw new HttpException(
-        'Failed to update payment',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+    const existing = await this.cashRepository.getPaymentById(id);
+    if (!existing) {
+      throw new NotFoundException('Payment not found');
     }
 
-    return updatedPayment;
+    try {
+      const updatedPayment = await this.cashRepository.updatePayment(
+        id,
+        updateCashDto,
+      );
+      if (!updatedPayment) {
+        throw new NotFoundException('Payment not found');
+      }
+      return updatedPayment;
+    } catch (error) {
+      if (hasPrismaErrorCode(error, RECORD_NOT_FOUND)) {
+        throw new NotFoundException('Payment not found');
+      }
+      throw error;
+    }
   }
 
   // Remove a payment by its ID
   async removePayment(id: string) {
-    const removedPayment = await this.cashRepository.removePayment(id);
-
-    if (!removedPayment) {
-      throw new HttpException(
-        'Failed to remove payment',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+    const existing = await this.cashRepository.getPaymentById(id);
+    if (!existing) {
+      throw new NotFoundException('Payment not found');
     }
 
-    return removedPayment;
+    try {
+      const removedPayment = await this.cashRepository.removePayment(id);
+      if (!removedPayment) {
+        throw new NotFoundException('Payment not found');
+      }
+      return removedPayment;
+    } catch (error) {
+      if (hasPrismaErrorCode(error, RECORD_NOT_FOUND)) {
+        throw new NotFoundException('Payment not found');
+      }
+      throw error;
+    }
   }
 }
