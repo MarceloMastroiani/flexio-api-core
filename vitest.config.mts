@@ -29,12 +29,12 @@ export default defineConfig({
             'prisma/**',
       ],
       reporter: ['text', 'html', 'lcov'],
-      thresholds: {              // nuevo: piso mínimo
-          lines: 45,
-          functions: 30,
-          branches: 45,
-          statements: 45,
-        },
+      thresholds: {
+        lines: 65,
+        functions: 44,
+        branches: 66,
+        statements: 65,
+      },
     },
   },
   resolve: {
