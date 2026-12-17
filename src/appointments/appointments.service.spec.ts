@@ -39,6 +39,7 @@ describe('AppointmentsService', () => {
     findPaged: vi.fn(),
     updateAppointment: vi.fn(),
     updateAppointmentWithLastVisit: vi.fn(),
+    extendAppointment: vi.fn(),
     removeAppointment: vi.fn(),
   };
   const employees = {
@@ -213,7 +214,11 @@ describe('AppointmentsService', () => {
       serviceId: null,
       customerId: 'c1',
       employeeId: 'e1',
-      employee: { slotMinutes: 30 },
+      extendedSlots: 0,
+      employee: {
+        slotMinutes: 30,
+        availability: { wed: [{ start: '06:00', end: '18:00' }] },
+      },
     };
 
     it('asigna un servicio mediante la relación', async () => {
@@ -269,6 +274,7 @@ describe('AppointmentsService', () => {
 
     it('extiende la duración recalculando endsAt', async () => {
       repo.findById.mockResolvedValue(existing);
+      repo.checkAvailability.mockResolvedValue(true);
       repo.updateAppointment.mockResolvedValue({ ...existing });
 
       await service.updateAppointment('a1', { durationMinutes: 60 });
@@ -279,6 +285,37 @@ describe('AppointmentsService', () => {
           endsAt: new Date('2026-12-02T11:00:00.000Z'),
         }),
       );
+    });
+
+    it('rechaza durationMinutes que no es múltiplo de slotMinutes', async () => {
+      repo.findById.mockResolvedValue(existing);
+
+      await expect(
+        service.updateAppointment('a1', { durationMinutes: 45 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rechaza durationMinutes fuera del horario laboral', async () => {
+      repo.findById.mockResolvedValue({
+        ...existing,
+        employee: {
+          slotMinutes: 30,
+          availability: { wed: [{ start: '06:00', end: '07:30' }] },
+        },
+      });
+
+      await expect(
+        service.updateAppointment('a1', { durationMinutes: 60 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rechaza extender durationMinutes si el siguiente slot está ocupado', async () => {
+      repo.findById.mockResolvedValue(existing);
+      repo.checkAvailability.mockResolvedValue(false);
+
+      await expect(
+        service.updateAppointment('a1', { durationMinutes: 60 }),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('lanza 404 si el turno no existe', async () => {
@@ -317,6 +354,150 @@ describe('AppointmentsService', () => {
         'a1',
         expect.objectContaining({ status: 'CONFIRMED' }),
       );
+    });
+  });
+
+  describe('extender turno', () => {
+    const existing = {
+      id: 'a1',
+      startsAt: new Date('2026-12-02T10:00:00.000Z'),
+      endsAt: new Date('2026-12-02T10:30:00.000Z'),
+      status: 'PENDING',
+      serviceId: null,
+      customerId: 'c1',
+      employeeId: 'e1',
+      extendedSlots: 0,
+      employee: {
+        slotMinutes: 30,
+        availability: { wed: [{ start: '06:00', end: '18:00' }] },
+      },
+    };
+    const staffUser = {
+      userId: 'u1',
+      email: 'staff@mail.com',
+      role: 'STAFF' as const,
+      mustChangePassword: false,
+    };
+
+    it('devuelve los próximos slots contiguos libres', async () => {
+      repo.findById.mockResolvedValue(existing);
+      repo.checkAvailability.mockResolvedValue(true);
+
+      const res = await service.getExtendable('a1');
+
+      expect(res.maxExtraSlots).toBe(4);
+      expect(res.nextSlots).toEqual([
+        {
+          start: '2026-12-02T10:30:00.000Z',
+          end: '2026-12-02T11:00:00.000Z',
+        },
+        {
+          start: '2026-12-02T11:00:00.000Z',
+          end: '2026-12-02T11:30:00.000Z',
+        },
+        {
+          start: '2026-12-02T11:30:00.000Z',
+          end: '2026-12-02T12:00:00.000Z',
+        },
+        {
+          start: '2026-12-02T12:00:00.000Z',
+          end: '2026-12-02T12:30:00.000Z',
+        },
+      ]);
+      expect(repo.checkAvailability).toHaveBeenCalledWith(
+        'e1',
+        expect.any(Date),
+        expect.any(Date),
+        'a1',
+      );
+    });
+
+    it('corta la lista cuando el siguiente slot está ocupado', async () => {
+      repo.findById.mockResolvedValue(existing);
+      repo.checkAvailability
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      const res = await service.getExtendable('a1');
+
+      expect(res.nextSlots).toHaveLength(1);
+    });
+
+    it('extiende el turno sumando slots', async () => {
+      repo.findById.mockResolvedValue(existing);
+      repo.extendAppointment.mockResolvedValue({
+        ...existing,
+        extendedSlots: 2,
+      });
+
+      const res = await service.extendAppointment('a1', 2);
+
+      expect(repo.extendAppointment).toHaveBeenCalledWith(
+        'a1',
+        'e1',
+        existing.startsAt,
+        new Date('2026-12-02T11:30:00.000Z'),
+        2,
+      );
+      expect(res).toMatchObject({ extendedSlots: 2 });
+    });
+
+    it('409 si el siguiente slot está ocupado', async () => {
+      repo.findById.mockResolvedValue(existing);
+      repo.extendAppointment.mockResolvedValue(null);
+
+      await expect(service.extendAppointment('a1', 1)).rejects.toThrow(
+        'Next slot is already occupied',
+      );
+    });
+
+    it('400 si la extensión sale del horario laboral', async () => {
+      repo.findById.mockResolvedValue({
+        ...existing,
+        employee: {
+          slotMinutes: 30,
+          availability: { wed: [{ start: '06:00', end: '07:30' }] },
+        },
+      });
+
+      await expect(service.extendAppointment('a1', 1)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('400 si excede el máximo total de slots extra', async () => {
+      repo.findById.mockResolvedValue({ ...existing, extendedSlots: 4 });
+
+      await expect(service.extendAppointment('a1', 1)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('409 si el turno no está PENDING ni CONFIRMED', async () => {
+      repo.findById.mockResolvedValue({ ...existing, status: 'COMPLETED' });
+
+      await expect(service.extendAppointment('a1', 1)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('403 si STAFF intenta extender un turno ajeno', async () => {
+      repo.findById.mockResolvedValue(existing);
+      employees.findEmployeeByUserId.mockResolvedValue({ id: 'e-otro' });
+
+      await expect(
+        service.extendAppointment('a1', 1, staffUser),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(repo.extendAppointment).not.toHaveBeenCalled();
+    });
+
+    it('403 si STAFF consulta extendable de un turno ajeno', async () => {
+      repo.findById.mockResolvedValue(existing);
+      employees.findEmployeeByUserId.mockResolvedValue({ id: 'e-otro' });
+
+      await expect(
+        service.getExtendable('a1', staffUser),
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 

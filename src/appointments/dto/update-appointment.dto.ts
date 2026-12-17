@@ -4,7 +4,6 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Max,
   Min,
 } from 'class-validator';
 import { AppointmentStatus } from '../../../generated/prisma/enums';
@@ -23,8 +22,7 @@ export class UpdateAppointmentDto {
   // `endsAt` se recalcula como `startsAt + durationMinutes`.
   @IsOptional()
   @IsInt()
-  @Min(5)
-  @Max(480)
+  @Min(1)
   durationMinutes?: number | undefined;
 
   @IsOptional()

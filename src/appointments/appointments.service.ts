@@ -27,8 +27,9 @@ import {
 import { resolveRange } from '../reports/helpers/date-range.helper';
 import { envs } from '../common/configs/envs';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
+import { MAX_EXTRA_SLOTS } from './appointments.constants';
 
-export const MAX_EXTRA_SLOTS = 4;
+export { MAX_EXTRA_SLOTS };
 
 @Injectable()
 export class AppointmentsService {
@@ -303,19 +304,51 @@ export class AppointmentsService {
       data.notes = dto.notes;
     }
     if (dto.durationMinutes !== undefined) {
+      const slotMinutes = existing.employee.slotMinutes;
+      const slots = dto.durationMinutes / slotMinutes;
+      if (
+        !Number.isInteger(dto.durationMinutes) ||
+        !Number.isInteger(slots) ||
+        slots < 1 ||
+        slots > 1 + MAX_EXTRA_SLOTS
+      ) {
+        throw new BadRequestException(
+          `Duration must be a multiple of ${slotMinutes} minutes, between 1 and ${1 + MAX_EXTRA_SLOTS} slots`,
+        );
+      }
+
       const newEndsAt = new Date(
         existing.startsAt.getTime() + dto.durationMinutes * 60_000,
       );
-      data.endsAt = newEndsAt;
 
-      // Cantidad de bloques extra ocupados al extender el turno
-      const slotMs = (existing.employee.slotMinutes ?? 30) * 60_000;
-      const extraSlots = Math.round(
-        (newEndsAt.getTime() - existing.endsAt.getTime()) / slotMs,
-      );
-      if (extraSlots > 0) {
-        data.extendedSlots = { increment: extraSlots };
+      if (
+        !isWithinWorkingHours(
+          existing.employee.availability as WorkingHours,
+          existing.startsAt,
+          newEndsAt,
+          envs.businessTimezone,
+        )
+      ) {
+        throw new BadRequestException(
+          'Appointment is outside employee working hours',
+        );
       }
+
+      if (newEndsAt > existing.endsAt) {
+        const isAvailable = await this.appointmentsRepository.checkAvailability(
+          existing.employeeId,
+          existing.startsAt,
+          newEndsAt,
+          id,
+        );
+        if (!isAvailable) {
+          throw new ConflictException('Next slot is already occupied');
+        }
+      }
+
+      data.endsAt = newEndsAt;
+      // Cantidad de bloques extra ocupados respecto del slot base
+      data.extendedSlots = Math.max(0, slots - 1);
     }
 
     try {
@@ -335,8 +368,124 @@ export class AppointmentsService {
     } catch (error) {
       if (this.isOverlapError(error)) {
         throw new ConflictException(
-          'Ese horario ya está ocupado para este empleado',
+          'That time slot is already occupied for this employee',
         );
+      }
+      throw error;
+    }
+  }
+
+  // Devuelve los próximos slots contiguos libres para extender un turno
+  async getExtendable(id: string, user?: AuthenticatedUser) {
+    const existing = await this.appointmentsRepository.findById(id);
+    if (!existing) {
+      throw new NotFoundException('Appointment not found');
+    }
+
+    const scopeEmployeeId = await this.resolveEmployeeScope(user);
+    if (scopeEmployeeId && existing.employeeId !== scopeEmployeeId) {
+      throw new ForbiddenException('You can only access your own appointments');
+    }
+
+    const maxExtraSlots = Math.max(0, MAX_EXTRA_SLOTS - existing.extendedSlots);
+    const nextSlots: { start: string; end: string }[] = [];
+
+    if (existing.status === 'PENDING' || existing.status === 'CONFIRMED') {
+      const slotMs = existing.employee.slotMinutes * 60_000;
+      let cursor = new Date(existing.endsAt);
+
+      for (let i = 0; i < maxExtraSlots; i += 1) {
+        const slotEnd = new Date(cursor.getTime() + slotMs);
+        const withinHours = isWithinWorkingHours(
+          existing.employee.availability as WorkingHours,
+          cursor,
+          slotEnd,
+          envs.businessTimezone,
+        );
+        if (!withinHours) break;
+
+        const isAvailable = await this.appointmentsRepository.checkAvailability(
+          existing.employeeId,
+          cursor,
+          slotEnd,
+          id,
+        );
+        if (!isAvailable) break;
+
+        nextSlots.push({
+          start: cursor.toISOString(),
+          end: slotEnd.toISOString(),
+        });
+        cursor = slotEnd;
+      }
+    }
+
+    return { maxExtraSlots, nextSlots };
+  }
+
+  // Extiende un turno sumando slots contiguos
+  async extendAppointment(id: string, slots: number, user?: AuthenticatedUser) {
+    if (!Number.isInteger(slots) || slots < 1 || slots > MAX_EXTRA_SLOTS) {
+      throw new BadRequestException(
+        `Slots must be an integer between 1 and ${MAX_EXTRA_SLOTS}`,
+      );
+    }
+
+    const existing = await this.appointmentsRepository.findById(id);
+    if (!existing) {
+      throw new NotFoundException('Appointment not found');
+    }
+
+    const scopeEmployeeId = await this.resolveEmployeeScope(user);
+    if (scopeEmployeeId && existing.employeeId !== scopeEmployeeId) {
+      throw new ForbiddenException('You can only modify your own appointments');
+    }
+
+    if (existing.status !== 'PENDING' && existing.status !== 'CONFIRMED') {
+      throw new ConflictException(
+        'Only pending or confirmed appointments can be extended',
+      );
+    }
+
+    if (existing.extendedSlots + slots > MAX_EXTRA_SLOTS) {
+      throw new BadRequestException(
+        `An appointment can be extended at most ${MAX_EXTRA_SLOTS} slots in total`,
+      );
+    }
+
+    const newEndsAt = new Date(
+      existing.endsAt.getTime() +
+        slots * existing.employee.slotMinutes * 60_000,
+    );
+
+    if (
+      !isWithinWorkingHours(
+        existing.employee.availability as WorkingHours,
+        existing.startsAt,
+        newEndsAt,
+        envs.businessTimezone,
+      )
+    ) {
+      throw new BadRequestException(
+        'Appointment is outside employee working hours',
+      );
+    }
+
+    try {
+      const updated = await this.appointmentsRepository.extendAppointment(
+        id,
+        existing.employeeId,
+        existing.startsAt,
+        newEndsAt,
+        slots,
+      );
+      if (!updated) {
+        throw new ConflictException('Next slot is already occupied');
+      }
+      return updated;
+    } catch (error) {
+      if (this.isOverlapError(error)) {
+        throw new ConflictException('Next slot is already occupied');
       }
       throw error;
     }
