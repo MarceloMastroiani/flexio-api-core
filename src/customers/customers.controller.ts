@@ -61,29 +61,3 @@ export class CustomersController {
     return this.customersService.removeCustomer(id);
   }
 }
-
-// TODO
-// ========= ACTUALIZAR ========= //
-
-// HACER EN EL APPOINTMENTS (FLEXIO VERTICAL)
-// /**
-//  * POST /appointments — Creación implícita
-//  *
-//  * Creación implícita en POST /appointments — para el flujo normal de reserva, que es el caso de uso más frecuente y no debería requerir dos requests separados del frontend.
-//  *
-//  * Se crea automáticamente el cliente si no existe, y luego se manda al AppointmentService para crear el turno con el Customer.id y ...dto con los datos del turno
-//  */
-// @Post('appointments')
-// async createAppointment(createAppointmentDto: CreateAppointmentDto) {
-//   return this.customersService.createAppointment(createAppointmentDto);
-// }
-
-// HACER EN EL APPOINTMENTS (FLEXIO VERTICAL)
-// GET /customers/:id/appointments -> turnos del cliente
-//
-// @UseGuards(JwtAuthGuard, RolesGuard)
-// @Roles('ADMIN')
-// @Get(':id/appointments')
-// findCustomerAppointments(@Param('id', ParseUUIDPipe) id: string) {
-//   return this.customersService.findCustomerAppointments(id);
-// }
