@@ -2,8 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +15,7 @@ import { EmployeesService } from '../employees/employees.service';
 import { CustomersService } from '../customers/customers.service';
 import { ServicesService } from '../services/services.service';
 import { Prisma } from '../../generated/prisma/client';
+import { AppointmentStatus } from '../../generated/prisma/enums';
 import { GetAvailableSlotsDto } from './dto/get-available-slots.dto';
 import { FindAppointmentsQueryDto } from './dto/find-appointments-query.dto';
 import {
@@ -30,6 +29,16 @@ import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { MAX_EXTRA_SLOTS } from './appointments.constants';
 
 export { MAX_EXTRA_SLOTS };
+
+const ALLOWED_STATUS_TRANSITIONS: Record<
+  AppointmentStatus,
+  AppointmentStatus[]
+> = {
+  PENDING: ['CONFIRMED', 'COMPLETED', 'CANCELLED'],
+  CONFIRMED: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
 
 @Injectable()
 export class AppointmentsService {
@@ -185,15 +194,8 @@ export class AppointmentsService {
   }
 
   // Obtiene todos los turnos
-  async findAllAppointments() {
-    const appointments =
-      await this.appointmentsRepository.findAllAppointments();
-
-    if (!appointments) {
-      throw new HttpException('No appointments found', HttpStatus.NOT_FOUND);
-    }
-
-    return appointments;
+  findAllAppointments() {
+    return this.appointmentsRepository.findAllAppointments();
   }
 
   // Lista paginada con filtros (fecha local, estado, empleado, servicio, texto)
@@ -249,15 +251,7 @@ export class AppointmentsService {
   // Obtiene todos los turnos de hoy (STAFF: solo los de su empleado)
   async findToday(user?: AuthenticatedUser) {
     const scopeEmployeeId = await this.resolveEmployeeScope(user);
-    const appointmentsToday = await this.appointmentsRepository.findToday(
-      scopeEmployeeId ?? undefined,
-    );
-
-    if (!appointmentsToday) {
-      throw new HttpException('No appointments found', HttpStatus.NOT_FOUND);
-    }
-
-    return appointmentsToday;
+    return this.appointmentsRepository.findToday(scopeEmployeeId ?? undefined);
   }
 
   // Actualiza un turno: estado, servicio asignado, duración (extender) y notas
@@ -278,7 +272,20 @@ export class AppointmentsService {
       );
     }
 
-    if (dto.serviceId !== undefined && existing.status === 'CANCELLED') {
+    if (dto.status !== undefined && dto.status !== existing.status) {
+      const allowed: AppointmentStatus[] =
+        ALLOWED_STATUS_TRANSITIONS[existing.status] ?? [];
+      if (!allowed.includes(dto.status)) {
+        throw new ConflictException(
+          `Invalid status transition from ${existing.status} to ${dto.status}`,
+        );
+      }
+    }
+
+    if (
+      dto.serviceId !== undefined &&
+      (existing.status === 'CANCELLED' || dto.status === 'CANCELLED')
+    ) {
       throw new BadRequestException(
         'Cannot assign a service to a cancelled appointment',
       );
@@ -522,6 +529,18 @@ export class AppointmentsService {
 
   // Elimina un turno por su ID
   async removeAppointment(id: string) {
+    const existing = await this.appointmentsRepository.findById(id);
+    if (!existing) {
+      throw new NotFoundException('Appointment not found');
+    }
+
+    const payment = await this.appointmentsRepository.findPayment(id);
+    if (payment) {
+      throw new ConflictException(
+        'Appointment with a payment cannot be deleted',
+      );
+    }
+
     const deletedAppointment =
       await this.appointmentsRepository.removeAppointment(id);
 

@@ -40,6 +40,7 @@ describe('AppointmentsService', () => {
     updateAppointment: vi.fn(),
     updateAppointmentWithLastVisit: vi.fn(),
     extendAppointment: vi.fn(),
+    findPayment: vi.fn(),
     removeAppointment: vi.fn(),
   };
   const employees = {
@@ -392,6 +393,101 @@ describe('AppointmentsService', () => {
         'a1',
         expect.objectContaining({ status: 'CONFIRMED' }),
       );
+    });
+  });
+
+  describe('transiciones de estado', () => {
+    const base = {
+      id: 'a1',
+      startsAt: new Date('2026-12-02T10:00:00.000Z'),
+      endsAt: new Date('2026-12-02T10:30:00.000Z'),
+      serviceId: null,
+      customerId: 'c1',
+      employeeId: 'e1',
+      extendedSlots: 0,
+      employee: {
+        slotMinutes: 30,
+        availability: { wed: [{ start: '06:00', end: '18:00' }] },
+      },
+    };
+
+    it.each([
+      ['PENDING', 'CONFIRMED'],
+      ['PENDING', 'COMPLETED'],
+      ['PENDING', 'CANCELLED'],
+      ['CONFIRMED', 'COMPLETED'],
+      ['CONFIRMED', 'CANCELLED'],
+    ])('permite %s -> %s', async (from, to) => {
+      repo.findById.mockResolvedValue({ ...base, status: from });
+      repo.updateAppointment.mockResolvedValue({ ...base, status: to });
+      repo.updateAppointmentWithLastVisit.mockResolvedValue({
+        ...base,
+        status: to,
+      });
+
+      await expect(
+        service.updateAppointment('a1', {
+          status: to as 'CONFIRMED' | 'COMPLETED' | 'CANCELLED',
+        }),
+      ).resolves.toMatchObject({ status: to });
+    });
+
+    it.each([
+      ['COMPLETED', 'CONFIRMED'],
+      ['COMPLETED', 'CANCELLED'],
+      ['CANCELLED', 'PENDING'],
+      ['CANCELLED', 'COMPLETED'],
+    ])('rechaza con 409 %s -> %s', async (from, to) => {
+      repo.findById.mockResolvedValue({ ...base, status: from });
+
+      await expect(
+        service.updateAppointment('a1', {
+          status: to as 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED',
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(repo.updateAppointment).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('removeAppointment', () => {
+    const existing = { id: 'a1', customerId: 'c1' };
+
+    it('409 si el turno tiene pago', async () => {
+      repo.findById.mockResolvedValue(existing);
+      repo.findPayment.mockResolvedValue({ id: 'p1' });
+
+      await expect(service.removeAppointment('a1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(repo.removeAppointment).not.toHaveBeenCalled();
+    });
+
+    it('borra un turno sin pago', async () => {
+      repo.findById.mockResolvedValue(existing);
+      repo.findPayment.mockResolvedValue(null);
+      repo.removeAppointment.mockResolvedValue(existing);
+
+      await expect(service.removeAppointment('a1')).resolves.toEqual(existing);
+    });
+
+    it('404 si el turno no existe', async () => {
+      repo.findById.mockResolvedValue(null);
+
+      await expect(service.removeAppointment('a1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('listas vacías', () => {
+    it('findAllAppointments devuelve []', async () => {
+      repo.findAllAppointments.mockResolvedValue([]);
+      await expect(service.findAllAppointments()).resolves.toEqual([]);
+    });
+
+    it('findToday devuelve []', async () => {
+      repo.findToday.mockResolvedValue([]);
+      await expect(service.findToday()).resolves.toEqual([]);
     });
   });
 

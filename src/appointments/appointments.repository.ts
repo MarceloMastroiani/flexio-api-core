@@ -240,6 +240,13 @@ export class AppointmentsRepository {
     });
   }
 
+  async findPayment(appointmentId: string) {
+    return this.prisma.payment.findUnique({
+      where: { appointmentId },
+      select: { id: true },
+    });
+  }
+
   async removeAppointment(
     id: string,
   ): Promise<AppointmentWithRelations | null> {
