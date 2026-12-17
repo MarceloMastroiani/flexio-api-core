@@ -20,8 +20,9 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { SafeUser, LoginDto } from './dto/login-auth.dto';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { Throttle } from '@nestjs/throttler';
-import { ApiBody } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiTags } from '@nestjs/swagger';
 
+@ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -37,6 +38,7 @@ export class AuthController {
     return this.authService.login(req.user);
   }
 
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Get('profile')
   getProfile(@Request() req: { user: AuthenticatedUser }) {
@@ -45,6 +47,7 @@ export class AuthController {
 
   // Cambio de contraseña propio. No usa RolesGuard para que el flag
   // mustChangePassword no bloquee justamente esta operación.
+  @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Patch('me/password')
   changeMyPassword(
@@ -60,6 +63,7 @@ export class AuthController {
   // ============================================================
   // USER/STAFF
   // ============================================================
+  @ApiBearerAuth()
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
@@ -67,6 +71,7 @@ export class AuthController {
     return this.authService.createUser(createAuthDto);
   }
 
+  @ApiBearerAuth()
   @Get()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
@@ -74,6 +79,7 @@ export class AuthController {
     return this.authService.findAllUsers();
   }
 
+  @ApiBearerAuth()
   @Get(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
@@ -82,6 +88,7 @@ export class AuthController {
   }
 
   // Reset de contraseña por ADMIN. Devuelve la temporal una única vez.
+  @ApiBearerAuth()
   @Patch(':id/password')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')

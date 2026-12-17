@@ -19,7 +19,10 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorador';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
+@ApiTags('appointments')
+@ApiBearerAuth()
 @Controller('appointments')
 export class AppointmentsController {
   constructor(private readonly appointmentsService: AppointmentsService) {}

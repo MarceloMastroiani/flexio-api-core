@@ -15,8 +15,10 @@ import { UpdateCashDto } from './dto/update-cash.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorador';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
-// TODO: Probar controlador una vez que este hecho el modulo de Appointment
+@ApiTags('cash')
+@ApiBearerAuth()
 @Controller('cash')
 export class CashController {
   constructor(private readonly cashService: CashService) {}

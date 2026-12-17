@@ -21,7 +21,7 @@ const DEFAULT_CANCELLATION_CUTOFF_HOURS = 2;
 const envsSchema = Joi.object({
   PORT: Joi.number().required(),
   DATABASE_URL: Joi.string().required(),
-  JWT_SECRET: Joi.string().required(),
+  JWT_SECRET: Joi.string().min(32).required(),
   RESEND_API_KEY: Joi.string().required(),
   RESEND_FROM_EMAIL: Joi.string().email().required(),
   CORS_ORIGIN: Joi.string().required(),
