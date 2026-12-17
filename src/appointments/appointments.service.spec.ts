@@ -801,7 +801,13 @@ describe('AppointmentsService', () => {
   });
 
   describe('findToday', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it('STAFF solo recibe los turnos de su empleado', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-08-01T12:00:00.000Z'));
       employees.findEmployeeByUserId.mockResolvedValue({ id: 'e-own' });
       repo.findToday.mockResolvedValue([]);
 
@@ -812,10 +818,16 @@ describe('AppointmentsService', () => {
         mustChangePassword: false,
       });
 
-      expect(repo.findToday).toHaveBeenCalledWith('e-own');
+      expect(repo.findToday).toHaveBeenCalledWith(
+        new Date('2026-08-01T03:00:00.000Z'),
+        new Date('2026-08-02T03:00:00.000Z'),
+        'e-own',
+      );
     });
 
     it('ADMIN recibe todos los turnos', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-08-01T12:00:00.000Z'));
       repo.findToday.mockResolvedValue([]);
 
       await service.findToday({
@@ -825,7 +837,26 @@ describe('AppointmentsService', () => {
         mustChangePassword: false,
       });
 
-      expect(repo.findToday).toHaveBeenCalledWith(undefined);
+      expect(repo.findToday).toHaveBeenCalledWith(
+        new Date('2026-08-01T03:00:00.000Z'),
+        new Date('2026-08-02T03:00:00.000Z'),
+        undefined,
+      );
+    });
+
+    it('cerca de la medianoche local sigue usando el día local del negocio', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      // 2026-08-02T02:30Z = 2026-08-01 23:30 en UTC-3
+      vi.setSystemTime(new Date('2026-08-02T02:30:00.000Z'));
+      repo.findToday.mockResolvedValue([]);
+
+      await service.findToday();
+
+      expect(repo.findToday).toHaveBeenCalledWith(
+        new Date('2026-08-01T03:00:00.000Z'),
+        new Date('2026-08-02T03:00:00.000Z'),
+        undefined,
+      );
     });
   });
 });

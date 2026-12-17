@@ -28,6 +28,7 @@ import { envs } from '../common/configs/envs';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { MAX_EXTRA_SLOTS } from './appointments.constants';
 import { isOverlapError } from './helpers/prisma-error.helper';
+import { DateTime } from 'luxon';
 
 export { MAX_EXTRA_SLOTS };
 
@@ -249,10 +250,17 @@ export class AppointmentsService {
     return { items, total, page, pageSize };
   }
 
-  // Obtiene todos los turnos de hoy (STAFF: solo los de su empleado)
+  // Obtiene todos los turnos de hoy en la zona horaria del negocio
+  // (STAFF: solo los de su empleado)
   async findToday(user?: AuthenticatedUser) {
     const scopeEmployeeId = await this.resolveEmployeeScope(user);
-    return this.appointmentsRepository.findToday(scopeEmployeeId ?? undefined);
+    const today = DateTime.now().setZone(envs.businessTimezone).toISODate()!;
+    const range = resolveRange({ from: today, to: today });
+    return this.appointmentsRepository.findToday(
+      range.fromUtc,
+      range.toUtcExclusive,
+      scopeEmployeeId ?? undefined,
+    );
   }
 
   // Actualiza un turno: estado, servicio asignado, duración (extender) y notas
