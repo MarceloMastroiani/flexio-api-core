@@ -69,14 +69,15 @@ model ConfigEntry {
 
 // Employee (peluquero)
 model Employee {
-  id           String        @id @default(uuid())
-  name         String
-  email        String?       @unique
-  availability Json
-  slotMinutes  Int           @default(30) // duración por defecto del turno (en minutos)
-  userId       String?       @unique
-  user         User?         @relation(fields: [userId], references: [id])
-  appointments Appointment[]
+  id                    String                 @id @default(uuid())
+  name                  String
+  email                 String?                @unique
+  availability          Json
+  slotMinutes           Int                    @default(30) // duración por defecto del turno (en minutos)
+  userId                String?                @unique
+  user                  User?                  @relation(fields: [userId], references: [id])
+  appointments          Appointment[]
+  bookingVerifications  BookingVerification[]
 }
 
 model Service {
@@ -115,6 +116,28 @@ model Appointment {
   @@index([serviceId])
 }
 
+
+// Solicitud pública pendiente de verificación por email.
+// No crea Customer ni Appointment hasta que el token se consume.
+model BookingVerification {
+  id         String   @id @default(uuid())
+  tokenHash  String   @unique
+  name       String
+  phone      String
+  email      String
+  notes      String?
+  startsAt   DateTime
+  endsAt     DateTime
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([email])
+  @@index([phone])
+  @@index([employeeId, startsAt])
+  @@index([expiresAt])
+}
 
 // Relación uno a uno: un turno = un cobro
 model Payment {

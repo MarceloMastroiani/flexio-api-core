@@ -27,7 +27,7 @@ const seedEnvsSchema = Joi.object({
 /**
  * Carga y valida únicamente las variables que necesita el seed del admin.
  * No reutiliza `envs.ts` para no exigir la configuración completa de la app
- * (JWT, Resend, CORS, etc.) al ejecutar un comando de bootstrap.
+ * (JWT, SMTP, CORS, etc.) al ejecutar un comando de bootstrap.
  */
 export function loadSeedEnvs() {
   dotenv.config();

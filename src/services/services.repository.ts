@@ -30,6 +30,12 @@ export class ServicesRepository {
     });
   }
 
+  async countAppointmentUsage(id: string) {
+    return this.prisma.appointment.count({
+      where: { serviceId: id },
+    });
+  }
+
   async deleteService(id: string) {
     return this.prisma.service.delete({
       where: { id },

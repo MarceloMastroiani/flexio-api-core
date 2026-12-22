@@ -1,77 +1,61 @@
 import { Injectable } from '@nestjs/common';
+import { Payment, PaymentMethod, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
-import { Payment, Prisma } from '../../generated/prisma/client';
-import { CreateCashDto } from './dto/create-cash.dto';
-import { HttpException, HttpStatus } from '@nestjs/common';
 import { UpdateCashDto } from './dto/update-cash.dto';
+import { resolveRange } from '../reports/helpers/date-range.helper';
+import { round2, sumRound2 } from '../reports/helpers/money.helper';
+
+const PAYMENT_METHODS: PaymentMethod[] = [
+  PaymentMethod.CASH,
+  PaymentMethod.TRANSFER,
+  PaymentMethod.CARD,
+  PaymentMethod.MERCADOPAGO,
+];
+
+type PaymentWithAppointment = Prisma.PaymentGetPayload<{
+  include: {
+    appointment: {
+      include: { service: true; customer: true };
+    };
+  };
+}>;
 
 @Injectable()
 export class CashRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  async findAppointmentForPayment(appointmentId: string) {
+    return this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: { payment: { select: { id: true } } },
+    });
+  }
+
   async createPayment(
     appointmentId: string,
-    createCashDto: CreateCashDto,
+    data: {
+      amount: number;
+      method: PaymentMethod;
+      notes: string | null;
+    },
   ): Promise<Payment> {
-    const appointment = await this.prisma.appointment.findUnique({
-      where: { id: appointmentId },
-    });
-
-    if (!appointment) {
-      throw new HttpException('Appointment not found', HttpStatus.NOT_FOUND);
-    }
-
-    const newPayment = await this.prisma.payment.create({
+    return this.prisma.payment.create({
       data: {
-        amount: createCashDto.amount,
-        method: createCashDto.method,
-        notes: createCashDto.notes ?? null,
+        amount: data.amount,
+        method: data.method,
+        notes: data.notes,
         appointmentId,
       },
     });
-
-    return newPayment;
   }
 
-  async getPaymentsByDate(date: string): Promise<Payment[]> {
-    // Convertir la fecha a un objeto Date
-    const target = new Date(date);
+  async getPaymentsByDate(date: string): Promise<PaymentWithAppointment[]> {
+    // Día local del negocio convertido a intervalo UTC semiabierto.
+    const range = resolveRange({ from: date, to: date });
 
-    if (isNaN(target.getTime())) {
-      throw new HttpException('Invalid date', HttpStatus.BAD_REQUEST);
-    }
-
-    // Obtener el inicio y fin del día en UTC.
-    // EJ: si se pasa '2025-09-15'
-    //  startOfDay: '2025-09-15T00:00:00.000Z'
-    //  startOfNextDay: '2025-09-16T00:00:00.000Z'
-    const startOfDay = new Date(
-      Date.UTC(
-        target.getUTCFullYear(),
-        target.getUTCMonth(),
-        target.getUTCDate(),
-        0,
-        0,
-        0,
-        0,
-      ),
-    );
-    const startOfNextDay = new Date(
-      Date.UTC(
-        target.getUTCFullYear(),
-        target.getUTCMonth(),
-        target.getUTCDate() + 1,
-        0,
-        0,
-        0,
-        0,
-      ),
-    ); // El startOfNextDay es el inicio del día siguiente, para incluir todos los pagos del día especificado
-
-    // Obtener los pagos que se realizaron en el día especificado
     const payments = await this.prisma.payment.findMany({
       where: {
-        paidAt: { gte: startOfDay, lt: startOfNextDay }, // Incluye todos los pagos que se hicieron el día especificado
+        paidAt: { gte: range.fromUtc, lt: range.toUtcExclusive },
       },
       include: {
         appointment: {
@@ -84,81 +68,81 @@ export class CashRepository {
   }
 
   async getCashClose(date: string) {
+    const range = resolveRange({ from: date, to: date });
     const payments = await this.getPaymentsByDate(date);
-    return payments;
-    // return this.buildCashClose(payments);
+    return this.buildCashClose(payments, range.from);
   }
 
-  // Resumen del cierre de caja
-  // private buildCashClose(payments) {
-  //   // Total del día
-  //     const total = payments.reduce(
-  //       (sum, p) => sum + Number(p.amount), 0
-  //     );
+  // Resumen del cierre de caja del día
+  private buildCashClose(payments: PaymentWithAppointment[], date: string) {
+    const byMethod = Object.fromEntries(
+      PAYMENT_METHODS.map((method) => [method, 0]),
+    ) as Record<PaymentMethod, number>;
 
-  //     // Desglose por método de pago
-  //     const byMethod = payments.reduce((acc, p) => {
-  //       acc[p.method] = (acc[p.method] ?? 0) + Number(p.amount);
-  //       return acc;
-  //     }, {} as Record<string, number>);
+    const serviceCount: Record<string, number> = {};
+    let paymentsWithoutService = 0;
 
-  //     // Servicio más vendido
-  //     const serviceCount = payments.reduce((acc, p) => {
-  //       const name = p.appointment.service.name;
-  //       acc[name] = (acc[name] ?? 0) + 1;
-  //       return acc;
-  //     }, {} as Record<string, number>);
+    for (const payment of payments) {
+      const amount = Number(payment.amount);
+      byMethod[payment.method] = round2(
+        (byMethod[payment.method] ?? 0) + amount,
+      );
 
-  //     const topService = Object.entries(serviceCount)
-  //       .sort((a, b) => b[1] - a[1])[0];
+      const serviceName = payment.appointment.service?.name;
+      if (serviceName) {
+        serviceCount[serviceName] = (serviceCount[serviceName] ?? 0) + 1;
+      } else {
+        paymentsWithoutService += 1;
+      }
+    }
 
-  //     return {
-  //       date: payments[0]?.paidAt ?? new Date(),
-  //       totalAmount: total,
-  //       totalPayments: payments.length,
-  //       byMethod: {
-  //         CASH:        byMethod.CASH        ?? 0,
-  //         TRANSFER:    byMethod.TRANSFER    ?? 0,
-  //         CARD:        byMethod.CARD        ?? 0,
-  //         MERCADOPAGO: byMethod.MERCADOPAGO ?? 0,
-  //       },
-  //       topService: topService
-  //         ? { name: topService[0], count: topService[1] }
-  //         : null,
-  //       payments: payments.map(p => ({
-  //         id:         p.id,
-  //         amount:     Number(p.amount),
-  //         method:     p.method,
-  //         notes:      p.notes,
-  //         paidAt:     p.paidAt,
-  //         customer:   p.appointment.customer.name,
-  //         service:    p.appointment.service.name,
-  //       })),
-  //     };
-  // }
+    const topServiceEntry = Object.entries(serviceCount).sort(
+      (a, b) => b[1] - a[1],
+    )[0];
+    const total = sumRound2(payments.map((p) => Number(p.amount)));
+
+    return {
+      date,
+      total,
+      paymentsCount: payments.length,
+      byMethod: {
+        CASH: byMethod.CASH,
+        TRANSFER: byMethod.TRANSFER,
+        CARD: byMethod.CARD,
+        MERCADOPAGO: byMethod.MERCADOPAGO,
+      },
+      topService: topServiceEntry
+        ? { name: topServiceEntry[0], count: topServiceEntry[1] }
+        : null,
+      paymentsWithoutService,
+      payments: payments.map((p) => ({
+        id: p.id,
+        amount: round2(Number(p.amount)),
+        method: p.method,
+        notes: p.notes,
+        paidAt: p.paidAt,
+        customer: p.appointment.customer?.name ?? null,
+        service: p.appointment.service?.name ?? null,
+      })),
+    };
+  }
 
   // ========================================================== //
 
   async getAllPayments(): Promise<Payment[]> {
-    const payments = await this.prisma.payment.findMany();
-
-    return payments;
+    return this.prisma.payment.findMany();
   }
 
   async getPaymentById(paymentId: string): Promise<Payment | null> {
-    const payment = await this.prisma.payment.findUnique({
+    return this.prisma.payment.findUnique({
       where: { id: paymentId },
     });
-
-    return payment;
   }
 
   async getPaymentsByAppointmentId(appointmentId: string): Promise<Payment[]> {
-    const payments = await this.prisma.payment.findMany({
+    return this.prisma.payment.findMany({
       where: { appointmentId },
     });
-
-    return payments;
   }
 
   async updatePayment(
@@ -170,19 +154,15 @@ export class CashRepository {
     if (updateCashDto.method !== undefined) data.method = updateCashDto.method;
     if (updateCashDto.notes !== undefined) data.notes = updateCashDto.notes;
 
-    const updatedPayment = await this.prisma.payment.update({
+    return this.prisma.payment.update({
       where: { id: paymentId },
       data,
     });
-
-    return updatedPayment;
   }
 
   async removePayment(paymentId: string): Promise<Payment | null> {
-    const removedPayment = await this.prisma.payment.delete({
+    return this.prisma.payment.delete({
       where: { id: paymentId },
     });
-
-    return removedPayment;
   }
 }

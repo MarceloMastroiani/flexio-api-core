@@ -1,12 +1,34 @@
 import { Injectable } from '@nestjs/common';
-import { ResendService } from './resend.service';
+import { DateTime } from 'luxon';
+import { MailService } from './mail.service';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { envs } from '../common/configs/envs';
+
+interface BookingVerificationEmailParams {
+  to: string;
+  customerName: string;
+  employeeName: string;
+  startsAt: Date;
+  token: string;
+  expiresInMinutes: number;
+}
+
+function formatDateTime(startsAt: Date): { date: string; time: string } {
+  const dateTime = DateTime.fromJSDate(startsAt, {
+    zone: envs.businessTimezone,
+  }).setLocale('es-AR');
+
+  return {
+    date: dateTime.toFormat('dd/MM/yyyy'),
+    time: dateTime.toFormat('HH:mm'),
+  };
+}
 
 @Injectable()
 export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly resend: ResendService,
+    private readonly mail: MailService,
   ) {}
 
   // Envia una confirmación de cita al cliente
@@ -24,15 +46,14 @@ export class NotificationsService {
       throw new Error('Appointment not found');
     }
 
-    await this.resend.sendAppointmentConfirmation(appointment.customer.email, {
+    const { date, time } = formatDateTime(appointment.startsAt);
+
+    await this.mail.sendAppointmentConfirmation(appointment.customer.email, {
       customerName: appointment.customer.name,
-      serviceName: appointment.service?.name ?? 'Servicio',
+      ...(appointment.service ? { serviceName: appointment.service.name } : {}),
       employeeName: appointment.employee.name,
-      date: appointment.startsAt.toLocaleDateString('es-AR'),
-      time: appointment.startsAt.toLocaleTimeString('es-AR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
+      date,
+      time,
     });
   }
 
@@ -51,15 +72,33 @@ export class NotificationsService {
       throw new Error('Appointment not found');
     }
 
-    await this.resend.sendAppointmentReminder(appointment.customer.email, {
+    const { date, time } = formatDateTime(appointment.startsAt);
+
+    await this.mail.sendAppointmentReminder(appointment.customer.email, {
       customerName: appointment.customer.name,
-      serviceName: appointment.service?.name ?? 'Servicio',
+      ...(appointment.service ? { serviceName: appointment.service.name } : {}),
       employeeName: appointment.employee.name,
-      date: appointment.startsAt.toLocaleDateString('es-AR'),
-      time: appointment.startsAt.toLocaleTimeString('es-AR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
+      date,
+      time,
+    });
+  }
+
+  // Envia el enlace de verificación de una reserva pública (aún no confirmada)
+  async sendBookingVerification(
+    params: BookingVerificationEmailParams,
+  ): Promise<void> {
+    const verifyUrl = new URL('/confirmar-turno', envs.frontendUrl);
+    verifyUrl.searchParams.set('token', params.token);
+
+    const { date, time } = formatDateTime(params.startsAt);
+
+    await this.mail.sendBookingVerification(params.to, {
+      customerName: params.customerName,
+      employeeName: params.employeeName,
+      date,
+      time,
+      verifyUrl: verifyUrl.toString(),
+      expiresInMinutes: params.expiresInMinutes,
     });
   }
 }

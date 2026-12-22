@@ -30,7 +30,9 @@ export class AppointmentsRepository {
       where: {
         employeeId,
         status: { in: ['PENDING', 'CONFIRMED'] }, // CANCELLED no bloquea
-        startsAt: { gte: dayStart, lte: dayEnd },
+        // Solapamiento real: empieza antes del fin del día y termina después del inicio.
+        startsAt: { lt: dayEnd },
+        endsAt: { gt: dayStart },
       },
       select: { startsAt: true, endsAt: true },
     });
@@ -40,11 +42,14 @@ export class AppointmentsRepository {
     employeeId: string,
     startsAt: Date,
     endsAt: Date,
+    excludeAppointmentId?: string,
   ): Promise<boolean> {
+    const excludeId = excludeAppointmentId ?? '';
     const conflicts = await this.prisma.$queryRaw<{ id: string }[]>`
        SELECT id FROM "Appointment"
        WHERE "employeeId" = ${employeeId}
          AND status IN ('PENDING', 'CONFIRMED')
+         AND (${excludeId}::text = '' OR id <> ${excludeId}::text)
          AND tsrange("startsAt", "endsAt") && tsrange(${startsAt}::timestamp, ${endsAt}::timestamp)
        LIMIT 1
      `;
@@ -104,31 +109,11 @@ export class AppointmentsRepository {
     });
   }
 
-  async findToday(employeeId?: string): Promise<AppointmentWithRelations[]> {
-    const now = new Date();
-    const start = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate(),
-        0,
-        0,
-        0,
-        0,
-      ),
-    );
-    const end = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate() + 1,
-        0,
-        0,
-        0,
-        0,
-      ),
-    );
-
+  async findToday(
+    start: Date,
+    end: Date,
+    employeeId?: string,
+  ): Promise<AppointmentWithRelations[]> {
     return this.prisma.appointment.findMany({
       where: {
         startsAt: { gte: start, lt: end },
@@ -199,6 +184,48 @@ export class AppointmentsRepository {
       });
 
       return updated;
+    });
+  }
+
+  // Extiende un turno en una transacción: chequea solapamientos excluyendo el
+  // propio turno y actualiza endsAt/extendedSlots. La constraint de exclusión
+  // de PostgreSQL es la última defensa ante concurrencia.
+  async extendAppointment(
+    id: string,
+    employeeId: string,
+    startsAt: Date,
+    newEndsAt: Date,
+    slotsToAdd: number,
+  ): Promise<AppointmentWithRelations | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const conflicts = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Appointment"
+        WHERE "employeeId" = ${employeeId}
+          AND status IN ('PENDING', 'CONFIRMED')
+          AND id <> ${id}::text
+          AND tsrange("startsAt", "endsAt") && tsrange(${startsAt}::timestamp, ${newEndsAt}::timestamp)
+        LIMIT 1
+      `;
+
+      if (conflicts.length > 0) {
+        return null;
+      }
+
+      return tx.appointment.update({
+        where: { id },
+        data: {
+          endsAt: newEndsAt,
+          extendedSlots: { increment: slotsToAdd },
+        },
+        include: appointmentInclude,
+      });
+    });
+  }
+
+  async findPayment(appointmentId: string) {
+    return this.prisma.payment.findUnique({
+      where: { appointmentId },
+      select: { id: true },
     });
   }
 

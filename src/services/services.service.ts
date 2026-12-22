@@ -1,4 +1,9 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateServiceDto } from './dto/create-service.dto';
 import { UpdateServiceDto } from './dto/update-service.dto';
 import { ServicesRepository } from './services.repository';
@@ -13,10 +18,7 @@ export class ServicesService {
       await this.serviceRepository.createService(createServiceDto);
 
     if (!newService) {
-      throw new HttpException(
-        'Failed to create service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new InternalServerErrorException('Failed to create service');
     }
 
     return newService;
@@ -25,23 +27,12 @@ export class ServicesService {
   // Catálogo público: solo servicios activos
   async findAllServices() {
     const services = await this.serviceRepository.findAllServices();
-
-    if (!services) {
-      throw new HttpException('No services found', HttpStatus.NOT_FOUND);
-    }
-
     return services.filter((service) => service.active);
   }
 
   // Listado completo para administración (incluye inactivos)
   async findAllServicesAdmin() {
-    const services = await this.serviceRepository.findAllServices();
-
-    if (!services) {
-      throw new HttpException('No services found', HttpStatus.NOT_FOUND);
-    }
-
-    return services;
+    return this.serviceRepository.findAllServices();
   }
 
   // Find a service by id
@@ -49,7 +40,7 @@ export class ServicesService {
     const service = await this.serviceRepository.findOneService(id);
 
     if (!service) {
-      throw new HttpException('Service not found', HttpStatus.NOT_FOUND);
+      throw new NotFoundException('Service not found');
     }
 
     return service;
@@ -63,25 +54,25 @@ export class ServicesService {
     );
 
     if (!updatedService) {
-      throw new HttpException(
-        'Failed to update service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new NotFoundException('Service not found');
     }
 
     return updatedService;
   }
 
   async deleteService(id: string) {
-    const deletedService = await this.serviceRepository.deleteService(id);
+    const existing = await this.serviceRepository.findOneService(id);
+    if (!existing) {
+      throw new NotFoundException('Service not found');
+    }
 
-    if (!deletedService) {
-      throw new HttpException(
-        'Failed to delete service',
-        HttpStatus.INTERNAL_SERVER_ERROR,
+    const usage = await this.serviceRepository.countAppointmentUsage(id);
+    if (usage > 0) {
+      throw new ConflictException(
+        'Service is used in appointments, deactivate it instead',
       );
     }
 
-    return deletedService;
+    return this.serviceRepository.deleteService(id);
   }
 }
