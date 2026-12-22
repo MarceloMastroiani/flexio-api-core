@@ -38,6 +38,8 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
       PORT: 8080
+      # Dentro de Compose el SMTP local es el contenedor mailpit, no localhost.
+      SMTP_HOST: mailpit
     volumes: # Los volumenes se montan para evitar recrear node_modules en cada build
       - .:/usr/src/app
       - /usr/src/app/node_modules
@@ -46,6 +48,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
 volumes:
   postgres_data:

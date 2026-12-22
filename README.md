@@ -44,7 +44,7 @@ Copiá `.env.template` a `.env` y completá los valores:
 
 > La validación de entorno con Joi exige `JWT_SECRET` de **32+** caracteres; un secreto más corto hace fallar la API al arrancar. `TRUST_PROXY` debe ser `0` si no hay proxy delante y la cantidad de saltos confiables (por ejemplo `1` detrás de Nginx/Render/Railway) si lo hay.
 >
-> **Mailpit en desarrollo:** levantá `docker compose up -d mailpit` y abrí `http://localhost:8025` para ver los emails. Valores SMTP locales: `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, `SMTP_USER=mailpit`, `SMTP_PASS=mailpit`. Si la API corre dentro de Docker Compose, usá `SMTP_HOST=mailpit`.
+> **Mailpit en desarrollo:** levantá `docker compose up -d mailpit` y abrí `http://localhost:8025` para ver los emails. Valores SMTP locales: `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, `SMTP_USER=mailpit`, `SMTP_PASS=mailpit`. Si la API corre dentro de Docker Compose, `compose.yml` ya fuerza `SMTP_HOST=mailpit` para que el contenedor `api` llegue al contenedor `mailpit`.
 
 ### 2. Levantar con Docker (recomendado)
 
