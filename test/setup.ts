@@ -8,7 +8,7 @@ config();
 const defaults: Record<string, string> = {
   PORT: '3000',
   DATABASE_URL: 'postgresql://test:test@localhost:5432/flexio_test',
-  JWT_SECRET: 'test-secret',
+  JWT_SECRET: 'test-secret-with-at-least-32-characters',
   SMTP_HOST: 'localhost',
   SMTP_PORT: '1025',
   SMTP_SECURE: 'false',
