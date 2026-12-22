@@ -2,7 +2,7 @@
 
 API para la gestión de una peluquería. Backend en **NestJS** con **Prisma** + **PostgreSQL**.
 
-> **Stack:** NestJS 12 · TypeScript 6 · Prisma 7 · PostgreSQL · JWT (Passport) · Swagger · Vitest 5 · Helmet 9 · Throttler 6 · Luxon 3 · Resend 6
+> **Stack:** NestJS 12 · TypeScript 6 · Prisma 7 · PostgreSQL · JWT (Passport) · Swagger · Vitest 5 · Helmet 9 · Throttler 6 · Luxon 3 · Nodemailer 10 (SMTP / Mailpit)
 
 ---
 
@@ -30,10 +30,21 @@ Copiá `.env.template` a `.env` y completá los valores:
 | `CANCELLATION_CUTOFF_HOURS` | Anticipación mínima para cancelar un turno (default `2`) |
 | `TRUST_PROXY` | Cantidad de proxies confiables delante de la API (`0` por defecto; si es mayor a 0 se configura `trust proxy` en Express) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Credenciales del admin inicial para `prisma db seed`. No tienen defaults y la clave debe tener al menos 12 caracteres |
-| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | Credenciales de Resend para emails |
+| `SMTP_HOST` | Host SMTP para Nodemailer (Mailpit local: `localhost`; API en Docker: `mailpit`) |
+| `SMTP_PORT` | Puerto SMTP (default `587`; Mailpit local: `1025`) |
+| `SMTP_SECURE` | `true` para TLS implícito (puerto 465); default `false` |
+| `SMTP_USER` / `SMTP_PASS` | Credenciales SMTP (Mailpit acepta cualquier valor, ej. `mailpit` / `mailpit`) |
+| `MAIL_FROM` | Remitente de los emails, ej. `Flexio <no-reply@flexio.local>` |
+| `FRONTEND_URL` | URL base del frontend para armar el enlace de verificación (`/confirmar-turno?token=...`) |
+| `BOOKING_VERIFICATION_TTL_MINUTES` | Vigencia del enlace de verificación en minutos (default `15`) |
+| `MAX_ACTIVE_BOOKINGS_PER_CONTACT` | Máximo de turnos activos + verificaciones pendientes por email/teléfono (default `2`) |
+| `BOOKING_VERIFICATION_COOLDOWN_SECONDS` | Espera mínima entre solicitudes de verificación del mismo contacto (default `60`) |
+| `TURNSTILE_SECRET_KEY` | Opcional. Si está definido, `captchaToken` es obligatorio y se valida contra Cloudflare Turnstile (`remoteip` = IP del cliente); falla cerrado con `400` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Credenciales de la DB de prueba de Docker |
 
 > La validación de entorno con Joi exige `JWT_SECRET` de **32+** caracteres; un secreto más corto hace fallar la API al arrancar. `TRUST_PROXY` debe ser `0` si no hay proxy delante y la cantidad de saltos confiables (por ejemplo `1` detrás de Nginx/Render/Railway) si lo hay.
+>
+> **Mailpit en desarrollo:** levantá `docker compose up -d mailpit` y abrí `http://localhost:8025` para ver los emails. Valores SMTP locales: `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, `SMTP_USER=mailpit`, `SMTP_PASS=mailpit`. Si la API corre dentro de Docker Compose, usá `SMTP_HOST=mailpit`.
 
 ### 2. Levantar con Docker (recomendado)
 
@@ -106,9 +117,12 @@ pnpm exec prisma db seed
 
 ### Notificaciones por email
 
-- Al crear un turno (admin o reserva pública) se envía una confirmación al cliente si tiene email, **sin bloquear** la respuesta ni romper la reserva si el envío falla (error registrado con `Logger.error`).
+- El envío usa **Nodemailer** sobre SMTP (`MailService`), con un único transporter inicializado desde `SMTP_*`; al arrancar se llama `transporter.verify()` y, si falla, solo se registra un warning (la API sigue levantando).
+- Al crear un turno (admin o una reserva pública ya verificada) se envía una confirmación al cliente si tiene email, **sin bloquear** la respuesta ni romper la reserva si el envío falla (error registrado con `Logger.error`).
+- Las reservas públicas envían primero un email de **verificación** con el enlace `/confirmar-turno?token=...` (armado con `FRONTEND_URL`), botón HTML compatible con clientes de correo, link plano de respaldo, aviso de vencimiento y nota de “ignorá este mail si no lo pediste”. Si el envío falla, se borra la reserva pendiente y el endpoint responde `503`.
+- Todos los emails se envían con `html` y `text`. En HTML se escapan los datos de usuario (`escapeHtml`); las plantillas formatean fecha/hora con Luxon en `BUSINESS_TIMEZONE` y locale `es-AR`, y muestran el servicio solo si el turno lo tiene asignado.
 - `NotificationsCron` corre **cada hora** (`@Cron(CronExpression.EVERY_HOUR)`) y envía recordatorios de los turnos de **mañana en `BUSINESS_TIMEZONE`** en estado `PENDING` o `CONFIRMED` (no `CANCELLED`/`COMPLETED`) sin `reminderSentAt`; marca `reminderSentAt` solo si el envío tuvo éxito.
-- Las plantillas formatean fecha/hora con `timeZone: envs.businessTimezone`, muestran el servicio solo si el turno lo tiene asignado y escapan HTML en `customerName`, `employeeName` y `serviceName`.
+- `BookingVerificationCron` corre **cada hora** y elimina las `BookingVerification` vencidas (`expiresAt <= now`).
 
 ---
 
@@ -135,17 +149,80 @@ Todas las rutas llevan el prefijo `/api`.
 | Método | Ruta | Descripción | Acceso |
 |---|---|---|---|
 | GET | `/public/employees` | Lista de profesionales (`id`, `name`) para reservar | público |
-| GET | `/public/appointments?phone=` | Próximos turnos del cliente por teléfono. Solo expone `{ items: [{ id, startsAt, endsAt, status, employeeName, cancellable }] }`; respuesta uniforme exista o no el teléfono (5 req/min) | público |
-| POST | `/public/appointments` | Reserva un turno: `{ name, phone, email?, employeeId, startsAt, notes? }`. **No acepta `durationMinutes`** (siempre 1 slot). `name` máx. 100 y `notes` máx. 500 caracteres. Crea/encuentra el cliente por teléfono; si el email pertenece a otro cliente → `409` (10 req/min) | público |
+| GET | `/public/appointments?phone=` | Próximos turnos del cliente por teléfono. Solo expone `{ items: [{ id, startsAt, endsAt, status, employeeName, cancellable }] }`; respuesta uniforme exista o no el teléfono (5 req/min). Los turnos sin verificar no aparecen | público |
+| POST | `/public/appointments` | Solicita verificar una reserva: `{ name, phone, email, employeeId, startsAt, notes?, captchaToken?, website? }` → `202 { message, expiresAt }`. Solo crea una `BookingVerification` pendiente y envía un email; **no crea Customer ni Appointment todavía**. `email` es obligatorio (se normaliza trim + lowercase), `name` máx. 100, `notes` máx. 500 (10 req/min) | público |
+| POST | `/public/appointments/verify` | Verifica el email y crea el turno real: `{ token }` (43 chars base64url) → `{ id, startsAt, endsAt, employeeName, status }`. Token de un solo uso (10 req/min) | público |
 | POST | `/public/appointments/:id/cancel` | Cancela con `{ phone }`; respeta `CANCELLATION_CUTOFF_HOURS`. `404` genérico si el turno no existe o el teléfono no coincide (5 req/min) | público |
 
-> **Recomendación de seguridad (no implementada):** el teléfono funciona como credencial de gestión del turno y es fácil de adivinar/compartir. Se recomienda migrar en el futuro a un **código de gestión por turno** (enviado por email/SMS o generado al reservar) para consultar/cancelar, decisión de producto pendiente. Mientras tanto se mantienen throttle estricto, respuesta uniforme y exposición mínima de campos.
+- `POST /public/appointments` usa el `slotMinutes` del empleado como duración y valida pasado/horario laboral/solapamiento. Alcanza con turnos `PENDING`/`CONFIRMED` o verificaciones pendientes vigentes; si el slot está ocupado responde `409`.
+- `website` es un **honeypot**: si viene con contenido, responde el mismo `202 { message, expiresAt }` sin validar captcha ni crear nada.
+- Si `TURNSTILE_SECRET_KEY` está configurado, `captchaToken` es obligatorio y se valida contra Cloudflare; si no, se ignora.
+- Emails descartables (mailinator, yopmail, 10minutemail, etc.) → `400`. Límite de `MAX_ACTIVE_BOOKINGS_PER_CONTACT` turnos/verificaciones activas por contacto y cooldown entre solicitudes → `429`. Fallo al enviar el email → se borra la verificación pendiente y responde `503`.
+- `GET /appointments/available` considera ocupadas las verificaciones pendientes no vencidas; al vencer (`expiresAt`) el slot vuelve a estar libre (y el cron horario limpia las filas vencidas).
+- Los tokens se guardan solo como hash SHA-256; nunca se loguean tokens ni emails completos. Un token inválido, vencido o reutilizado responde siempre `400 "Enlace inválido o vencido"`.
+
+#### Contrato con el frontend
+
+1. El frontend envía la solicitud de reserva a `POST /api/public/appointments` con `email` obligatorio. La respuesta es siempre la misma exista o no el cliente:
+
+```http
+POST /api/public/appointments
+Content-Type: application/json
+
+{
+  "name": "Ana Pérez",
+  "phone": "1123456789",
+  "email": "ana@example.com",
+  "employeeId": "00000000-0000-4000-8000-000000000001",
+  "startsAt": "2026-12-02T12:00:00.000Z",
+  "notes": "Opcional",
+  "captchaToken": "opcional si Turnstile está activo"
+}
+```
+
+```http
+202 Accepted
+{
+  "message": "Revisá tu email para confirmar tu turno.",
+  "expiresAt": "2026-12-02T12:15:00.000Z"
+}
+```
+
+2. El email contiene el enlace `${FRONTEND_URL}/confirmar-turno?token=<token>`. La ruta del frontend lee `token` de la query y, cuando la persona pulsa **Confirmar turno**, hace:
+
+```http
+POST /api/public/appointments/verify
+Content-Type: application/json
+
+{ "token": "<token de 43 caracteres>" }
+```
+
+```http
+200 OK
+{
+  "id": "uuid-del-turno",
+  "startsAt": "2026-12-02T12:00:00.000Z",
+  "endsAt": "2026-12-02T12:30:00.000Z",
+  "employeeName": "Nito",
+  "status": "PENDING"
+}
+```
+
+3. Códigos de error a manejar en la UI:
+   - `400 "Enlace inválido o vencido"`: token mal formado, inexistente, vencido o ya usado. Pedir una nueva reserva.
+   - `400`: email descartable o captcha rechazado (si Turnstile está activo).
+   - `409`: el slot ya no está disponible al solicitar o al verificar. En verify el token queda consumido igualmente (anti-replay); pedir una nueva reserva.
+   - `429`: límite de reservas activas o cooldown entre solicitudes; reintentar más tarde.
+   - `503`: no se pudo enviar el email de verificación; no quedó ninguna reserva pendiente.
+   - `202`: solicitud recibida (también para el honeypot); no implica que exista un cliente o turno todavía.
+
+> **Recomendación de seguridad (no implementada):** el teléfono sigue funcionando como credencial de gestión del turno (listar/cancelar) y es fácil de adivinar/compartir. La verificación por email protege la creación de turnos; migrar la gestión a un código por turno enviado por email/SMS queda como decisión de producto pendiente. Mientras tanto se mantienen throttle estricto, respuesta uniforme y exposición mínima de campos.
 
 ### Turnos (`/api/appointments`)
 | Método | Ruta | Descripción | Acceso |
 |---|---|---|---|
-| GET | `/appointments/available?employeeId&date` | Slots libres según el `slotMinutes` del empleado | público |
-| POST | `/appointments` | Crea turno `{ customerId, employeeId, startsAt, durationMinutes?, notes? }`; valida pasado, horario laboral, duración por slots y solapamiento | ADMIN |
+| GET | `/appointments/available?employeeId&date` | Slots libres según el `slotMinutes` del empleado; excluye turnos activos y verificaciones públicas pendientes vigentes | público |
+| POST | `/appointments` | Crea turno `{ customerId, employeeId, startsAt, durationMinutes?, notes? }`; valida pasado, horario laboral, duración por slots y solapamiento con turnos activos y verificaciones pendientes | ADMIN |
 | GET | `/appointments` | Lista paginada de turnos con filtros; `STAFF` solo ve los propios | ADMIN / STAFF |
 | GET | `/appointments/today` | Turnos de hoy en `BUSINESS_TIMEZONE`; `STAFF` solo ve los propios | ADMIN / STAFF |
 | GET | `/appointments/:id/extendable` | Próximos slots libres para extender: `{ maxExtraSlots, nextSlots }`; `STAFF` solo sus turnos | ADMIN / STAFF |
@@ -259,9 +336,10 @@ pnpm run seed:demo   # determinístico; se niega si ya hay >50 turnos (usar --fo
 
 - **Helmet** activado en `main.ts` (cabeceras HTTP seguras).
 - **Swagger** en `/apiDoc` con `addBearerAuth()` y `@ApiBearerAuth()` en todos los controladores protegidos para probar endpoints con JWT.
-- **Validación global** (`ValidationPipe`): `whitelist: true`, `forbidNonWhitelisted: true`, `transform: true`. Los DTO públicos limitan longitudes (`name` ≤ 100, `notes` ≤ 500).
+- **Validación global** (`ValidationPipe`): `whitelist: true`, `forbidNonWhitelisted: true`, `transform: true`. Los DTO públicos limitan longitudes (`name` ≤ 100, `notes` ≤ 500, `website` ≤ 200, `captchaToken` ≤ 2048), normalizan `email` y validan el token de verificación con formato `^[A-Za-z0-9_-]{43}$`.
 - **UUID en params**: todos los `:id`, `:userId` y `:appointmentId` usan `ParseUUIDPipe`; un id mal formado devuelve `400`.
-- **Errores**: filtro global `PrismaExceptionFilter` traduce `P2002 → 409`, `P2025 → 404`, `P2003 → 409`; cualquier otro error no controlado responde `500 {"statusCode":500,"message":"Internal server error"}` sin exponer detalles internos. Las violaciones de la constraint de exclusión (`23P01` / `no_overlapping_appointments`) se detectan en cualquier parte del error (incluido `meta`/`cause`) y devuelven `409`.
+- **Errores**: filtro global `PrismaExceptionFilter` traduce `P2002 → 409`, `P2025 → 404`, `P2003 → 409`; cualquier otro error no controlado responde `500 {"statusCode":500,"message":"Internal server error"}` sin exponer detalles internos. Las violaciones de las constraints de exclusión (`23P01` / `no_overlapping_appointments` / `no_overlapping_booking_verifications`) se detectan en cualquier parte del error (incluido `meta`/`cause`) y devuelven `409`.
+- **Reservas públicas**: token de verificación aleatorio de 32 bytes (base64url, 43 chars) guardado solo como hash SHA-256; consumo atómico de un solo uso; respuesta uniforme sin filtrar si el email/teléfono existe; honeypot; lista de dominios descartables; límites por contacto y cooldown; limpieza horaria de vencidas; Turnstile opcional con falla cerrada. No se loguean tokens ni emails completos.
 - **Rate limiting** (`@nestjs/throttler`, detrás de `TRUST_PROXY` si corresponde):
 
 | Ámbito | Límite |
@@ -271,6 +349,7 @@ pnpm run seed:demo   # determinístico; se niega si ya hay >50 turnos (usar --fo
 | `GET /public/appointments` | 5 req/min |
 | `POST /public/appointments/:id/cancel` | 5 req/min |
 | `POST /public/appointments` | 10 req/min |
+| `POST /public/appointments/verify` | 10 req/min |
 | `/reports/*` | 30 req/min |
 | `POST /customers` | sin throttle específico (solo ADMIN) |
 
@@ -350,7 +429,8 @@ El frontend vive en `../flexio-web` (React + Vite + TypeScript + Tailwind). Corr
 ## Notas y pendientes conocidos
 
 - El módulo de reportes está implementado (ver sección **Reportes**); `GET /reports/appointments?month=` y otros del TODO original quedan fuera de alcance.
-- **Recomendación de producto pendiente:** migrar la gestión pública de turnos por teléfono a un código de gestión por turno (ver sección Público). No implementado.
+- **Recomendación de producto pendiente:** migrar la gestión pública de turnos por teléfono a un código de gestión por turno (ver sección Público). La creación de reservas públicas ya requiere verificación por email; la gestión/cancelación sigue usando el teléfono. No implementado.
+- **Reservas públicas pendientes:** viven en `BookingVerification` (no son `Appointment` ni crean `Customer`). Vencen a los `BOOKING_VERIFICATION_TTL_MINUTES` y se limpian con el cron horario; la constraint `no_overlapping_booking_verifications` impide solapamientos entre verificaciones del mismo empleado.
 - **Acción manual en despliegues:** el `JWT_SECRET` debe tener al menos 32 caracteres o la API no arranca; revisar `TRUST_PROXY` si hay un proxy inverso adelante y cambiar la clave del admin si aún usa una credencial temporal/débil.
 - Lint y TypeScript estricto están limpios (`pnpm lint` y `tsc` sin errores). El proyecto usa `module`/`moduleResolution: NodeNext` y `strict` con `exactOptionalPropertyTypes`.
 - Los imports de Prisma usan rutas relativas a `generated/prisma` (no hay alias `@/`).

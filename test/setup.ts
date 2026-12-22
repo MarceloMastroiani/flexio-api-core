@@ -9,8 +9,13 @@ const defaults: Record<string, string> = {
   PORT: '3000',
   DATABASE_URL: 'postgresql://test:test@localhost:5432/flexio_test',
   JWT_SECRET: 'test-secret',
-  RESEND_API_KEY: 're_test_123',
-  RESEND_FROM_EMAIL: 'onboarding@resend.dev',
+  SMTP_HOST: 'localhost',
+  SMTP_PORT: '1025',
+  SMTP_SECURE: 'false',
+  SMTP_USER: 'mailpit',
+  SMTP_PASS: 'mailpit',
+  MAIL_FROM: 'Flexio <no-reply@flexio.local>',
+  FRONTEND_URL: 'http://localhost:5173',
   CORS_ORIGIN: 'http://localhost:5173',
 };
 

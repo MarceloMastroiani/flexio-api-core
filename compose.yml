@@ -21,6 +21,14 @@ services:
       timeout: 5s
       retries: 5
 
+  mailpit:
+    image: axllent/mailpit
+    container_name: mailpit_dev
+    restart: unless-stopped
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
   api:
     build: .
     container_name: api_dev

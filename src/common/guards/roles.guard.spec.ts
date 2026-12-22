@@ -59,7 +59,7 @@ describe('RolesGuard (general)', () => {
   });
 
   it('consulta metadata en handler y clase', () => {
-    let args: unknown;
+    let args: unknown[] | undefined;
     const reflector = {
       getAllAndOverride: (...received: unknown[]) => {
         args = received;

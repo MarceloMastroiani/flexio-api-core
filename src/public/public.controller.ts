@@ -2,6 +2,9 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
+  Ip,
   Param,
   ParseUUIDPipe,
   Post,
@@ -10,6 +13,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { PublicService } from './public.service';
 import { CreatePublicAppointmentDto } from './dto/create-public-appointment.dto';
+import { VerifyPublicAppointmentDto } from './dto/verify-public-appointment.dto';
 import { PublicPhoneQueryDto } from './dto/public-phone-query.dto';
 import { CancelPublicAppointmentDto } from './dto/cancel-public-appointment.dto';
 
@@ -30,11 +34,23 @@ export class PublicController {
     return this.publicService.listUpcoming(dto.phone);
   }
 
-  // Reserva un turno sin necesidad de estar autenticado
+  // Solicita la verificación de una reserva pública por email (aún no crea turno)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.ACCEPTED)
   @Post('appointments')
-  createBooking(@Body() dto: CreatePublicAppointmentDto) {
-    return this.publicService.createBooking(dto);
+  createBooking(
+    @Body() dto: CreatePublicAppointmentDto,
+    @Ip() ip: string | undefined,
+  ) {
+    return this.publicService.createBooking(dto, ip);
+  }
+
+  // Verifica el email y crea el turno real
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @Post('appointments/verify')
+  verifyBooking(@Body() dto: VerifyPublicAppointmentDto) {
+    return this.publicService.verifyBooking(dto);
   }
 
   // Cancela un turno público (valida teléfono y anticipación mínima)

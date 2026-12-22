@@ -1,3 +1,4 @@
+import { Transform, type TransformFnParams } from 'class-transformer';
 import {
   IsDateString,
   IsEmail,
@@ -18,9 +19,12 @@ export class CreatePublicAppointmentDto {
   @IsNotEmpty()
   phone!: string;
 
-  @IsOptional()
+  @Transform(({ value }: TransformFnParams): unknown => {
+    const raw: unknown = value;
+    return typeof raw === 'string' ? raw.trim().toLowerCase() : raw;
+  })
   @IsEmail()
-  email?: string | undefined;
+  email!: string;
 
   @IsUUID()
   employeeId!: string;
@@ -32,4 +36,15 @@ export class CreatePublicAppointmentDto {
   @IsString()
   @MaxLength(500)
   notes?: string | undefined;
+
+  // Honeypot: si viene completo, se responde 202 sin crear nada.
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  website?: string | undefined;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  captchaToken?: string | undefined;
 }

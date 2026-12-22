@@ -1,21 +1,38 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { BookingVerification } from '../../generated/prisma/client';
 import { EmployeesService } from '../employees/employees.service';
 import { CustomersService } from '../customers/customers.service';
 import { AppointmentsService } from '../appointments/appointments.service';
+import { BookingVerificationService } from '../booking-verification/booking-verification.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { envs } from '../common/configs/envs';
+import { hasPrismaErrorCode } from '../common/prisma/prisma-error.util';
 import { CreatePublicAppointmentDto } from './dto/create-public-appointment.dto';
+import { VerifyPublicAppointmentDto } from './dto/verify-public-appointment.dto';
+import { isDisposableEmail } from './helpers/disposable-domains';
+import { TurnstileService } from './turnstile.service';
+
+const BOOKING_REQUEST_MESSAGE = 'Revisá tu email para confirmar tu turno.';
+const MAIL_FAILURE_MESSAGE =
+  'No se pudo enviar el email de verificación. Intentá nuevamente más tarde.';
 
 @Injectable()
 export class PublicService {
+  private readonly logger = new Logger(PublicService.name);
+
   constructor(
     private readonly employeesService: EmployeesService,
     private readonly customersService: CustomersService,
     private readonly appointmentsService: AppointmentsService,
+    private readonly bookingVerificationService: BookingVerificationService,
+    private readonly notificationsService: NotificationsService,
+    private readonly turnstileService: TurnstileService,
   ) {}
 
   // Profesionales disponibles para reservar (id + nombre)
@@ -23,36 +40,147 @@ export class PublicService {
     return this.employeesService.findPublicEmployees();
   }
 
-  // Reserva un turno desde la web pública: crea/encuentra al cliente por teléfono
-  // y crea el turno sin servicio (el servicio se asigna después).
-  async createBooking(dto: CreatePublicAppointmentDto) {
-    let customer = await this.customersService.findByPhone(dto.phone);
+  /**
+   * Solicita una reserva pública: crea solo una BookingVerification y envía el
+   * email con el enlace. No crea Customer ni Appointment hasta verificar.
+   * La respuesta es idéntica exista o no un cliente con ese email/teléfono.
+   */
+  async createBooking(dto: CreatePublicAppointmentDto, clientIp?: string) {
+    const fakeExpiresAt = new Date(
+      Date.now() + envs.bookingVerificationTtlMinutes * 60_000,
+    ).toISOString();
 
-    if (!customer) {
-      if (dto.email) {
-        const customerWithEmail = await this.customersService.findByEmail(
-          dto.email,
-        );
-        if (customerWithEmail) {
-          throw new ConflictException(
-            'Email is already associated with another customer',
-          );
-        }
-      }
-
-      customer = await this.customersService.createCustomer({
-        name: dto.name,
-        phone: dto.phone,
-        email: dto.email,
-      });
+    // Honeypot: respuesta idéntica sin efectos secundarios.
+    if (dto.website && dto.website.trim().length > 0) {
+      return { message: BOOKING_REQUEST_MESSAGE, expiresAt: fakeExpiresAt };
     }
 
-    return this.appointmentsService.createAppointment({
-      customerId: customer.id,
-      employeeId: dto.employeeId,
-      startsAt: dto.startsAt,
-      notes: dto.notes,
+    await this.turnstileService.assertValid(dto.captchaToken, clientIp);
+
+    const email = dto.email.trim().toLowerCase();
+    if (isDisposableEmail(email)) {
+      throw new BadRequestException('Usá un email válido que no sea temporal.');
+    }
+
+    const phone = dto.phone.trim();
+    await this.bookingVerificationService.assertContactCanRequest({
+      email,
+      phone,
     });
+
+    const employee = await this.employeesService.findOneEmployee(
+      dto.employeeId,
+    );
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+
+    const { startsAt, endsAt } =
+      await this.appointmentsService.assertSlotBookable({
+        employee,
+        startsAt: dto.startsAt,
+        durationMinutes: employee.slotMinutes,
+      });
+
+    const { verification, token } =
+      await this.bookingVerificationService.createPending({
+        name: dto.name,
+        phone,
+        email,
+        notes: dto.notes,
+        employeeId: employee.id,
+        startsAt,
+        endsAt,
+      });
+
+    try {
+      await this.notificationsService.sendBookingVerification({
+        to: email,
+        customerName: dto.name,
+        employeeName: employee.name,
+        startsAt,
+        token,
+        expiresInMinutes: envs.bookingVerificationTtlMinutes,
+      });
+    } catch (error) {
+      // Nunca logueamos el token ni el email completo.
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      this.logger.error(
+        `Error sending booking verification email for verification ${verification.id} (${errorName})`,
+      );
+      try {
+        await this.bookingVerificationService.deleteById(verification.id);
+      } catch {
+        this.logger.error(
+          `Could not rollback booking verification ${verification.id}`,
+        );
+      }
+      throw new ServiceUnavailableException(MAIL_FAILURE_MESSAGE);
+    }
+
+    return {
+      message: BOOKING_REQUEST_MESSAGE,
+      expiresAt: verification.expiresAt.toISOString(),
+    };
+  }
+
+  /**
+   * Consume el token de verificación y recién ahí crea/reutiliza el Customer y
+   * crea el Appointment. Si el turno ya no está disponible (409), el token queda
+   * consumido igualmente para evitar replays; el cliente debe pedir otro enlace.
+   */
+  async verifyBooking(dto: VerifyPublicAppointmentDto) {
+    const verification = await this.bookingVerificationService.consumeToken(
+      dto.token,
+    );
+
+    const customer = await this.resolveCustomerForVerification(verification);
+
+    const created = await this.appointmentsService.createAppointment({
+      customerId: customer.id,
+      employeeId: verification.employeeId,
+      startsAt: verification.startsAt.toISOString(),
+      notes: verification.notes ?? undefined,
+    });
+
+    return {
+      id: created.id,
+      startsAt: created.startsAt,
+      endsAt: created.endsAt,
+      employeeName: created.employee.name,
+      status: created.status,
+    };
+  }
+
+  private async resolveCustomerForVerification(
+    verification: BookingVerification,
+  ) {
+    let customer = await this.customersService.findByPhone(verification.phone);
+    if (!customer) {
+      customer = await this.customersService.findByEmail(verification.email);
+    }
+    if (customer) {
+      return customer;
+    }
+
+    try {
+      return await this.customersService.createCustomer({
+        name: verification.name,
+        phone: verification.phone,
+        email: verification.email,
+      });
+    } catch (error) {
+      // Otro request pudo crear el cliente en paralelo.
+      if (hasPrismaErrorCode(error, 'P2002')) {
+        const existing =
+          (await this.customersService.findByPhone(verification.phone)) ??
+          (await this.customersService.findByEmail(verification.email));
+        if (existing) {
+          return existing;
+        }
+      }
+      throw error;
+    }
   }
 
   // Próximos turnos del cliente (por teléfono), con si es cancelable o no.

@@ -15,7 +15,7 @@ import {
 import { EmployeesService } from '../employees/employees.service';
 import { CustomersService } from '../customers/customers.service';
 import { ServicesService } from '../services/services.service';
-import { Prisma } from '../../generated/prisma/client';
+import { Employee, Prisma } from '../../generated/prisma/client';
 import { AppointmentStatus } from '../../generated/prisma/enums';
 import { GetAvailableSlotsDto } from './dto/get-available-slots.dto';
 import { FindAppointmentsQueryDto } from './dto/find-appointments-query.dto';
@@ -31,6 +31,7 @@ import { MAX_EXTRA_SLOTS } from './appointments.constants';
 import { isOverlapError } from './helpers/prisma-error.helper';
 import { DateTime } from 'luxon';
 import { NotificationsService } from '../notifications/notifications.service';
+import { BookingVerificationService } from '../booking-verification/booking-verification.service';
 
 export { MAX_EXTRA_SLOTS };
 
@@ -54,6 +55,7 @@ export class AppointmentsService {
     private readonly customersService: CustomersService,
     private readonly servicesService: ServicesService,
     private readonly notificationsService: NotificationsService,
+    private readonly bookingVerificationService: BookingVerificationService,
   ) {}
 
   /**
@@ -93,17 +95,29 @@ export class AppointmentsService {
     // Rango del día local del negocio (00:00 local → 00:00 local del día siguiente)
     const range = resolveRange({ from: date, to: date });
 
-    const busyAppointments =
-      await this.appointmentsRepository.getBusyAppointments(
+    const [busyAppointments, pendingVerifications] = await Promise.all([
+      this.appointmentsRepository.getBusyAppointments(
         employeeId,
         range.fromUtc,
         range.toUtcExclusive,
-      );
+      ),
+      this.bookingVerificationService.findActiveBusyRanges(
+        employeeId,
+        range.fromUtc,
+        range.toUtcExclusive,
+      ),
+    ]);
 
-    const busyRanges = busyAppointments.map((a) => ({
-      start: a.startsAt,
-      end: a.endsAt,
-    }));
+    const busyRanges = [
+      ...busyAppointments.map((a) => ({
+        start: a.startsAt,
+        end: a.endsAt,
+      })),
+      ...pendingVerifications.map((v) => ({
+        start: v.startsAt,
+        end: v.endsAt,
+      })),
+    ];
 
     return calculateAvailableSlots(
       date,
@@ -112,6 +126,80 @@ export class AppointmentsService {
       busyRanges,
       envs.businessTimezone,
     );
+  }
+
+  /**
+   * Valida que un empleado pueda recibir un turno en el horario indicado:
+   * duración permitida, futuro, horario laboral, sin solapar turnos activos
+   * ni verificaciones públicas pendientes vigentes.
+   */
+  async assertSlotBookable(params: {
+    employee: Pick<Employee, 'id' | 'slotMinutes' | 'availability'>;
+    startsAt: string | Date;
+    durationMinutes?: number | undefined;
+  }): Promise<{ startsAt: Date; endsAt: Date }> {
+    const { employee, durationMinutes } = params;
+    const slotMinutes = employee.slotMinutes;
+    const effectiveDuration = durationMinutes ?? slotMinutes;
+    const slots = effectiveDuration / slotMinutes;
+
+    if (
+      !Number.isInteger(effectiveDuration) ||
+      !Number.isInteger(slots) ||
+      slots < 1 ||
+      slots > 1 + MAX_EXTRA_SLOTS
+    ) {
+      throw new BadRequestException(
+        `Duration must be a multiple of ${slotMinutes} minutes, between 1 and ${1 + MAX_EXTRA_SLOTS} slots`,
+      );
+    }
+
+    const startsAt =
+      params.startsAt instanceof Date
+        ? params.startsAt
+        : new Date(params.startsAt);
+    if (Number.isNaN(startsAt.getTime())) {
+      throw new BadRequestException('Invalid startsAt');
+    }
+    if (startsAt.getTime() < Date.now()) {
+      throw new BadRequestException('Appointment cannot be in the past');
+    }
+
+    const endsAt = new Date(startsAt.getTime() + effectiveDuration * 60_000);
+
+    if (
+      !isWithinWorkingHours(
+        employee.availability as WorkingHours,
+        startsAt,
+        endsAt,
+        envs.businessTimezone,
+      )
+    ) {
+      throw new BadRequestException(
+        'Appointment is outside employee working hours',
+      );
+    }
+
+    const [isAvailable, hasPendingOverlap] = await Promise.all([
+      this.appointmentsRepository.checkAvailability(
+        employee.id,
+        startsAt,
+        endsAt,
+      ),
+      this.bookingVerificationService.hasActiveOverlap(
+        employee.id,
+        startsAt,
+        endsAt,
+      ),
+    ]);
+
+    if (!isAvailable || hasPendingOverlap) {
+      throw new ConflictException(
+        'That time slot is already occupied for this employee',
+      );
+    }
+
+    return { startsAt, endsAt };
   }
 
   // Crea un nuevo turno (sin servicio; el servicio se asigna después)
@@ -132,55 +220,11 @@ export class AppointmentsService {
       throw new NotFoundException('Customer not found');
     }
 
-    const slotMinutes = employee.slotMinutes;
-    const durationMinutes = createAppointmentDto.durationMinutes ?? slotMinutes;
-    const slots = durationMinutes / slotMinutes;
-
-    if (
-      !Number.isInteger(durationMinutes) ||
-      !Number.isInteger(slots) ||
-      slots < 1 ||
-      slots > 1 + MAX_EXTRA_SLOTS
-    ) {
-      throw new BadRequestException(
-        `Duration must be a multiple of ${slotMinutes} minutes, between 1 and ${1 + MAX_EXTRA_SLOTS} slots`,
-      );
-    }
-
-    const startsAt = new Date(createAppointmentDto.startsAt);
-    if (Number.isNaN(startsAt.getTime())) {
-      throw new BadRequestException('Invalid startsAt');
-    }
-    if (startsAt.getTime() < Date.now()) {
-      throw new BadRequestException('Appointment cannot be in the past');
-    }
-
-    const endsAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
-
-    if (
-      !isWithinWorkingHours(
-        employee.availability as WorkingHours,
-        startsAt,
-        endsAt,
-        envs.businessTimezone,
-      )
-    ) {
-      throw new BadRequestException(
-        'Appointment is outside employee working hours',
-      );
-    }
-
-    const isAvailable = await this.appointmentsRepository.checkAvailability(
-      createAppointmentDto.employeeId,
-      startsAt,
-      endsAt,
-    );
-
-    if (!isAvailable) {
-      throw new ConflictException(
-        'That time slot is already occupied for this employee',
-      );
-    }
+    const { startsAt, endsAt } = await this.assertSlotBookable({
+      employee,
+      startsAt: createAppointmentDto.startsAt,
+      durationMinutes: createAppointmentDto.durationMinutes,
+    });
 
     try {
       const created = await this.appointmentsRepository.createAppointment({

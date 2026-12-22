@@ -6,6 +6,7 @@ import { ServicesModule } from '../services/services.module';
 import { EmployeesModule } from '../employees/employees.module';
 import { CustomersModule } from '../customers/customers.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { BookingVerificationModule } from '../booking-verification/booking-verification.module';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     EmployeesModule,
     CustomersModule,
     NotificationsModule,
+    BookingVerificationModule,
   ],
   controllers: [AppointmentsController],
   providers: [AppointmentsService, AppointmentsRepository],

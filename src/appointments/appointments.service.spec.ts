@@ -14,6 +14,7 @@ import { CustomersService } from '../customers/customers.service';
 import { ServicesService } from '../services/services.service';
 import { envs } from '../common/configs/envs';
 import { NotificationsService } from '../notifications/notifications.service';
+import { BookingVerificationService } from '../booking-verification/booking-verification.service';
 
 // Mock parcial del helper de disponibilidad para hacer el test determinista
 vi.mock('./helpers/availability.helper', async (importOriginal) => {
@@ -52,9 +53,15 @@ describe('AppointmentsService', () => {
   const customers = { findOneCustomer: vi.fn() };
   const services = { findOneService: vi.fn() };
   const notifications = { sendConfirmation: vi.fn() };
+  const bookingVerifications = {
+    findActiveBusyRanges: vi.fn(),
+    hasActiveOverlap: vi.fn(),
+  };
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    bookingVerifications.findActiveBusyRanges.mockResolvedValue([]);
+    bookingVerifications.hasActiveOverlap.mockResolvedValue(false);
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -64,6 +71,10 @@ describe('AppointmentsService', () => {
         { provide: CustomersService, useValue: customers },
         { provide: ServicesService, useValue: services },
         { provide: NotificationsService, useValue: notifications },
+        {
+          provide: BookingVerificationService,
+          useValue: bookingVerifications,
+        },
       ],
     }).compile();
 
@@ -142,6 +153,19 @@ describe('AppointmentsService', () => {
           startsAt,
         }),
       ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('lanza 409 si hay una verificación pública pendiente solapada', async () => {
+      bookingVerifications.hasActiveOverlap.mockResolvedValue(true);
+
+      await expect(
+        service.createAppointment({
+          customerId: 'c1',
+          employeeId: 'e1',
+          startsAt,
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(repo.createAppointment).not.toHaveBeenCalled();
     });
 
     it('lanza 404 si el empleado no existe', async () => {
@@ -735,6 +759,51 @@ describe('AppointmentsService', () => {
         envs.businessTimezone,
       );
       expect(slots).toHaveLength(1);
+    });
+
+    it('incluye verificaciones pendientes activas como rangos ocupados', async () => {
+      repo.getEmployeeWithAvailability.mockResolvedValue({
+        id: 'e1',
+        slotMinutes: 30,
+        availability: { wed: [{ start: '09:00', end: '11:00' }] },
+      });
+      const busyAppointment = {
+        startsAt: new Date('2026-12-02T12:00:00.000Z'),
+        endsAt: new Date('2026-12-02T12:30:00.000Z'),
+      };
+      const pendingVerification = {
+        startsAt: new Date('2026-12-02T12:30:00.000Z'),
+        endsAt: new Date('2026-12-02T13:00:00.000Z'),
+      };
+      repo.getBusyAppointments.mockResolvedValue([busyAppointment]);
+      bookingVerifications.findActiveBusyRanges.mockResolvedValue([
+        pendingVerification,
+      ]);
+      vi.mocked(calculateAvailableSlots).mockReturnValue([]);
+
+      await service.getAvailableSlots({
+        employeeId: 'e1',
+        date: '2026-12-02',
+      });
+
+      expect(bookingVerifications.findActiveBusyRanges).toHaveBeenCalledWith(
+        'e1',
+        new Date('2026-12-02T03:00:00.000Z'),
+        new Date('2026-12-03T03:00:00.000Z'),
+      );
+      expect(vi.mocked(calculateAvailableSlots)).toHaveBeenCalledWith(
+        '2026-12-02',
+        expect.anything(),
+        30,
+        [
+          { start: busyAppointment.startsAt, end: busyAppointment.endsAt },
+          {
+            start: pendingVerification.startsAt,
+            end: pendingVerification.endsAt,
+          },
+        ],
+        envs.businessTimezone,
+      );
     });
 
     it('lanza 404 si el empleado no existe', async () => {

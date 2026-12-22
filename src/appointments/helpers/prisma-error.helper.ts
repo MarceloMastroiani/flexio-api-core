@@ -1,10 +1,13 @@
 const EXCLUSION_VIOLATION_CODE = '23P01';
-const OVERLAP_CONSTRAINT = 'no_overlapping_appointments';
+const OVERLAP_CONSTRAINTS = [
+  'no_overlapping_appointments',
+  'no_overlapping_booking_verifications',
+];
 
 function containsOverlapMarker(value: string): boolean {
   return (
     value.includes(EXCLUSION_VIOLATION_CODE) ||
-    value.includes(OVERLAP_CONSTRAINT)
+    OVERLAP_CONSTRAINTS.some((constraint) => value.includes(constraint))
   );
 }
 

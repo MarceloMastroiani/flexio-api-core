@@ -28,6 +28,16 @@ describe('isOverlapError', () => {
     ).toBe(true);
   });
 
+  it('detecta la constraint de booking verifications', () => {
+    expect(
+      isOverlapError(
+        new Error(
+          'violates exclusion constraint "no_overlapping_booking_verifications"',
+        ),
+      ),
+    ).toBe(true);
+  });
+
   it('detecta el nombre de la constraint en un cause no enumerable', () => {
     const error = new Error('raw query failed', {
       cause: { message: 'constraint no_overlapping_appointments violated' },
