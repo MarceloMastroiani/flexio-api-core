@@ -14,6 +14,15 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { FeaturesCoreModule } from './common/features/features-core.module';
+import { APP_FEATURES } from './app-features';
+import { envs } from './common/configs/envs';
+
+// Carga condicional de features opcionales según su flag operativo.
+// Un add-on sin licencia puede estar cargado, pero FeatureGuard bloquea sus rutas.
+const enabledFeatureModules = APP_FEATURES.filter((feature) =>
+  feature.isOperationallyEnabled(envs),
+).map((feature) => feature.module);
 
 @Module({
   imports: [
@@ -36,6 +45,8 @@ import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter'
     ServicesModule,
     EmployeesModule,
     PublicModule,
+    FeaturesCoreModule.forRoot(APP_FEATURES),
+    ...enabledFeatureModules,
   ],
   controllers: [],
   providers: [

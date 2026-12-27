@@ -21,6 +21,23 @@ export class CustomersRepository {
     return newCustomer;
   }
 
+  // Búsqueda read-only por nombre (parcial, case-insensitive).
+  // Devuelve solo campos mínimos para listados; reutilizable por cualquier feature.
+  async searchByName(query: string, limit: number) {
+    return this.prisma.customer.findMany({
+      where: { name: { contains: query, mode: 'insensitive' } },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        email: true,
+        lastVisitAt: true,
+      },
+      orderBy: { name: 'asc' },
+      take: limit,
+    });
+  }
+
   // Find all customers
   async findAll(): Promise<Customer[]> {
     const customers = await this.prisma.customer.findMany();

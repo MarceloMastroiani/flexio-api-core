@@ -6,5 +6,6 @@ import { CashRepository } from './cash.repository';
 @Module({
   controllers: [CashController],
   providers: [CashService, CashRepository],
+  exports: [CashService],
 })
 export class CashModule {}

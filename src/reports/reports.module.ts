@@ -31,5 +31,13 @@ import { SummaryService } from './services/summary.service';
     CustomersReportService,
     SummaryService,
   ],
+  exports: [
+    RevenueService,
+    AppointmentsReportService,
+    ServicesReportService,
+    EmployeesReportService,
+    CustomersReportService,
+    SummaryService,
+  ],
 })
 export class ReportsModule {}

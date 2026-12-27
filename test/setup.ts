@@ -17,6 +17,14 @@ const defaults: Record<string, string> = {
   MAIL_FROM: 'Flexio <no-reply@flexio.local>',
   FRONTEND_URL: 'http://localhost:5173',
   CORS_ORIGIN: 'http://localhost:5173',
+  FEATURES_LICENSED: '',
+  AI_CHAT_ENABLED: 'false',
+  AI_CHAT_PROVIDER: 'anthropic',
+  ANTHROPIC_API_KEY: '',
+  OPENAI_API_KEY: '',
+  OPENROUTER_API_KEY: '',
+  GEMINI_API_KEY: '',
+  DEEPSEEK_API_KEY: '',
 };
 
 for (const [key, value] of Object.entries(defaults)) {

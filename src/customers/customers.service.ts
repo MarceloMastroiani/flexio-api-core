@@ -61,6 +61,12 @@ export class CustomersService {
     return customer;
   }
 
+  searchCustomersByName(query: string, limit = 5) {
+    const trimmed = query.trim();
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 10);
+    return this.customersRepository.searchByName(trimmed, safeLimit);
+  }
+
   findByPhone(phone: string) {
     return this.customersRepository.findByPhone(phone);
   }
