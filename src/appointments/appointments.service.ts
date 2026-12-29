@@ -16,7 +16,6 @@ import { EmployeesService } from '../employees/employees.service';
 import { CustomersService } from '../customers/customers.service';
 import { ServicesService } from '../services/services.service';
 import { Employee, Prisma } from '../../generated/prisma/client';
-import { AppointmentStatus } from '../../generated/prisma/enums';
 import { GetAvailableSlotsDto } from './dto/get-available-slots.dto';
 import { FindAppointmentsQueryDto } from './dto/find-appointments-query.dto';
 import {
@@ -24,26 +23,22 @@ import {
   isWithinWorkingHours,
   type WorkingHours,
 } from './helpers/availability.helper';
-import { resolveRange } from '../reports/helpers/date-range.helper';
+import { resolveRange } from '../common/helpers/date-range.helper';
 import { envs } from '../common/configs/envs';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { MAX_EXTRA_SLOTS } from './appointments.constants';
-import { isOverlapError } from './helpers/prisma-error.helper';
+import { isOverlapError } from '../common/prisma/prisma-error.util';
+import {
+  assertValidExtensionSlots,
+  assertValidStatusTransition,
+  assertWithinWorkingHours,
+  resolveDurationSlots,
+} from './helpers/appointment-rules.helper';
 import { DateTime } from 'luxon';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BookingVerificationService } from '../booking-verification/booking-verification.service';
 
 export { MAX_EXTRA_SLOTS };
-
-const ALLOWED_STATUS_TRANSITIONS: Record<
-  AppointmentStatus,
-  AppointmentStatus[]
-> = {
-  PENDING: ['CONFIRMED', 'COMPLETED', 'CANCELLED'],
-  CONFIRMED: ['COMPLETED', 'CANCELLED'],
-  COMPLETED: [],
-  CANCELLED: [],
-};
 
 @Injectable()
 export class AppointmentsService {
@@ -141,18 +136,7 @@ export class AppointmentsService {
     const { employee, durationMinutes } = params;
     const slotMinutes = employee.slotMinutes;
     const effectiveDuration = durationMinutes ?? slotMinutes;
-    const slots = effectiveDuration / slotMinutes;
-
-    if (
-      !Number.isInteger(effectiveDuration) ||
-      !Number.isInteger(slots) ||
-      slots < 1 ||
-      slots > 1 + MAX_EXTRA_SLOTS
-    ) {
-      throw new BadRequestException(
-        `Duration must be a multiple of ${slotMinutes} minutes, between 1 and ${1 + MAX_EXTRA_SLOTS} slots`,
-      );
-    }
+    resolveDurationSlots(effectiveDuration, slotMinutes);
 
     const startsAt =
       params.startsAt instanceof Date
@@ -167,18 +151,11 @@ export class AppointmentsService {
 
     const endsAt = new Date(startsAt.getTime() + effectiveDuration * 60_000);
 
-    if (
-      !isWithinWorkingHours(
-        employee.availability as WorkingHours,
-        startsAt,
-        endsAt,
-        envs.businessTimezone,
-      )
-    ) {
-      throw new BadRequestException(
-        'Appointment is outside employee working hours',
-      );
-    }
+    assertWithinWorkingHours(
+      employee.availability as WorkingHours,
+      startsAt,
+      endsAt,
+    );
 
     const [isAvailable, hasPendingOverlap] = await Promise.all([
       this.appointmentsRepository.checkAvailability(
@@ -266,11 +243,6 @@ export class AppointmentsService {
     }
   }
 
-  // Obtiene todos los turnos
-  findAllAppointments() {
-    return this.appointmentsRepository.findAllAppointments();
-  }
-
   // Lista paginada con filtros (fecha local, estado, empleado, servicio, texto)
   async findPaged(dto: FindAppointmentsQueryDto, user?: AuthenticatedUser) {
     const page = dto.page ?? 1;
@@ -353,13 +325,7 @@ export class AppointmentsService {
     }
 
     if (dto.status !== undefined && dto.status !== existing.status) {
-      const allowed: AppointmentStatus[] =
-        ALLOWED_STATUS_TRANSITIONS[existing.status] ?? [];
-      if (!allowed.includes(dto.status)) {
-        throw new ConflictException(
-          `Invalid status transition from ${existing.status} to ${dto.status}`,
-        );
-      }
+      assertValidStatusTransition(existing.status, dto.status);
     }
 
     if (
@@ -398,34 +364,17 @@ export class AppointmentsService {
     }
     if (dto.durationMinutes !== undefined) {
       const slotMinutes = existing.employee.slotMinutes;
-      const slots = dto.durationMinutes / slotMinutes;
-      if (
-        !Number.isInteger(dto.durationMinutes) ||
-        !Number.isInteger(slots) ||
-        slots < 1 ||
-        slots > 1 + MAX_EXTRA_SLOTS
-      ) {
-        throw new BadRequestException(
-          `Duration must be a multiple of ${slotMinutes} minutes, between 1 and ${1 + MAX_EXTRA_SLOTS} slots`,
-        );
-      }
+      const slots = resolveDurationSlots(dto.durationMinutes, slotMinutes);
 
       const newEndsAt = new Date(
         existing.startsAt.getTime() + dto.durationMinutes * 60_000,
       );
 
-      if (
-        !isWithinWorkingHours(
-          existing.employee.availability as WorkingHours,
-          existing.startsAt,
-          newEndsAt,
-          envs.businessTimezone,
-        )
-      ) {
-        throw new BadRequestException(
-          'Appointment is outside employee working hours',
-        );
-      }
+      assertWithinWorkingHours(
+        existing.employee.availability as WorkingHours,
+        existing.startsAt,
+        newEndsAt,
+      );
 
       if (newEndsAt > existing.endsAt) {
         const isAvailable = await this.appointmentsRepository.checkAvailability(
@@ -518,11 +467,7 @@ export class AppointmentsService {
 
   // Extiende un turno sumando slots contiguos
   async extendAppointment(id: string, slots: number, user?: AuthenticatedUser) {
-    if (!Number.isInteger(slots) || slots < 1 || slots > MAX_EXTRA_SLOTS) {
-      throw new BadRequestException(
-        `Slots must be an integer between 1 and ${MAX_EXTRA_SLOTS}`,
-      );
-    }
+    assertValidExtensionSlots(slots);
 
     const existing = await this.appointmentsRepository.findById(id);
     if (!existing) {
@@ -551,18 +496,11 @@ export class AppointmentsService {
         slots * existing.employee.slotMinutes * 60_000,
     );
 
-    if (
-      !isWithinWorkingHours(
-        existing.employee.availability as WorkingHours,
-        existing.startsAt,
-        newEndsAt,
-        envs.businessTimezone,
-      )
-    ) {
-      throw new BadRequestException(
-        'Appointment is outside employee working hours',
-      );
-    }
+    assertWithinWorkingHours(
+      existing.employee.availability as WorkingHours,
+      existing.startsAt,
+      newEndsAt,
+    );
 
     try {
       const updated = await this.appointmentsRepository.extendAppointment(

@@ -2,15 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { Payment, PaymentMethod, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { UpdateCashDto } from './dto/update-cash.dto';
-import { resolveRange } from '../reports/helpers/date-range.helper';
-import { round2, sumRound2 } from '../reports/helpers/money.helper';
+import { resolveRange } from '../common/helpers/date-range.helper';
+import { round2, sumRound2 } from '../common/helpers/money.helper';
 
-const PAYMENT_METHODS: PaymentMethod[] = [
-  PaymentMethod.CASH,
-  PaymentMethod.TRANSFER,
-  PaymentMethod.CARD,
-  PaymentMethod.MERCADOPAGO,
-];
+const PAYMENT_METHODS = Object.values(PaymentMethod);
 
 type PaymentWithAppointment = Prisma.PaymentGetPayload<{
   include: {
@@ -52,10 +47,25 @@ export class CashRepository {
   async getPaymentsByDate(date: string): Promise<PaymentWithAppointment[]> {
     // Día local del negocio convertido a intervalo UTC semiabierto.
     const range = resolveRange({ from: date, to: date });
+    return this.findPaymentsInRange(range.fromUtc, range.toUtcExclusive);
+  }
 
-    const payments = await this.prisma.payment.findMany({
+  async getCashClose(date: string) {
+    const range = resolveRange({ from: date, to: date });
+    const payments = await this.findPaymentsInRange(
+      range.fromUtc,
+      range.toUtcExclusive,
+    );
+    return this.buildCashClose(payments, range.from);
+  }
+
+  private findPaymentsInRange(
+    fromUtc: Date,
+    toUtcExclusive: Date,
+  ): Promise<PaymentWithAppointment[]> {
+    return this.prisma.payment.findMany({
       where: {
-        paidAt: { gte: range.fromUtc, lt: range.toUtcExclusive },
+        paidAt: { gte: fromUtc, lt: toUtcExclusive },
       },
       include: {
         appointment: {
@@ -63,14 +73,6 @@ export class CashRepository {
         },
       },
     });
-
-    return payments;
-  }
-
-  async getCashClose(date: string) {
-    const range = resolveRange({ from: date, to: date });
-    const payments = await this.getPaymentsByDate(date);
-    return this.buildCashClose(payments, range.from);
   }
 
   // Resumen del cierre de caja del día
@@ -148,7 +150,7 @@ export class CashRepository {
   async updatePayment(
     paymentId: string,
     updateCashDto: UpdateCashDto,
-  ): Promise<Payment | null> {
+  ): Promise<Payment> {
     const data: Prisma.PaymentUpdateInput = {};
     if (updateCashDto.amount !== undefined) data.amount = updateCashDto.amount;
     if (updateCashDto.method !== undefined) data.method = updateCashDto.method;
@@ -160,7 +162,7 @@ export class CashRepository {
     });
   }
 
-  async removePayment(paymentId: string): Promise<Payment | null> {
+  async removePayment(paymentId: string): Promise<Payment> {
     return this.prisma.payment.delete({
       where: { id: paymentId },
     });

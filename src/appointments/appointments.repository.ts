@@ -74,12 +74,6 @@ export class AppointmentsRepository {
     });
   }
 
-  async findAllAppointments(): Promise<AppointmentWithRelations[]> {
-    return this.prisma.appointment.findMany({
-      include: appointmentInclude,
-    });
-  }
-
   async findPaged(params: {
     where: Prisma.AppointmentWhereInput;
     skip: number;

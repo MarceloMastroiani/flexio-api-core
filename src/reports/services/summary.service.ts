@@ -5,7 +5,10 @@ import { CustomersReportService } from './customers-report.service';
 import { ServicesReportService } from './services-report.service';
 import { EmployeesReportService } from './employees-report.service';
 import { ReportsCacheService } from '../cache/reports-cache.service';
-import { resolveRange, type DateRange } from '../helpers/date-range.helper';
+import {
+  resolveRange,
+  type DateRange,
+} from '../../common/helpers/date-range.helper';
 import {
   delta,
   previousPeriod,

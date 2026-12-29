@@ -13,8 +13,10 @@ export class ServicesRepository {
     });
   }
 
-  async findAllServices() {
-    return this.prisma.service.findMany();
+  async findAllServices(activeOnly = false) {
+    return this.prisma.service.findMany({
+      ...(activeOnly ? { where: { active: true } } : {}),
+    });
   }
 
   async findOneService(id: string) {

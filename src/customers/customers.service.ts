@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { CreateCustomerDto } from './dto/create-customer.dto';
@@ -37,14 +36,7 @@ export class CustomersService {
     }
 
     // Crear el nuevo cliente si no existe un cliente con el mismo teléfono o email
-    const newCustomer =
-      await this.customersRepository.create(createCustomerDto);
-
-    if (!newCustomer) {
-      throw new InternalServerErrorException('Failed to create customer');
-    }
-
-    return newCustomer;
+    return this.customersRepository.create(createCustomerDto);
   }
 
   findAllCustomers() {
@@ -75,26 +67,11 @@ export class CustomersService {
     return this.customersRepository.findByEmail(email);
   }
 
-  async updateCustomer(id: string, updateCustomerDto: UpdateCustomerDto) {
-    const updatedCustomer = await this.customersRepository.update(
-      id,
-      updateCustomerDto,
-    );
-
-    if (!updatedCustomer) {
-      throw new NotFoundException('Customer not found');
-    }
-
-    return updatedCustomer;
+  updateCustomer(id: string, updateCustomerDto: UpdateCustomerDto) {
+    return this.customersRepository.update(id, updateCustomerDto);
   }
 
-  async removeCustomer(id: string) {
-    const removedCustomer = await this.customersRepository.remove(id);
-
-    if (!removedCustomer) {
-      throw new NotFoundException('Customer not found');
-    }
-
-    return removedCustomer;
+  removeCustomer(id: string) {
+    return this.customersRepository.remove(id);
   }
 }

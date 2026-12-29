@@ -1,10 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppointmentsReportRepository } from '../repositories/appointments.repository';
 import { ReportsCacheService } from '../cache/reports-cache.service';
-import { resolveRange, type DateRange } from '../helpers/date-range.helper';
+import {
+  resolveRange,
+  type DateRange,
+} from '../../common/helpers/date-range.helper';
 import { buildMeta } from '../helpers/meta.helper';
 import { buildBuckets, fillSeries } from '../helpers/time-series.helper';
-import { pct } from '../helpers/money.helper';
+import { pct } from '../../common/helpers/money.helper';
 import { runReport } from '../helpers/run-report.helper';
 import type { ReportRangeDto } from '../dto/report-range.dto';
 import type { TimeSeriesQueryDto } from '../dto/time-series-query.dto';

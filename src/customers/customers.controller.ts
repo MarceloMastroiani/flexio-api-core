@@ -19,33 +19,27 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
 @ApiTags('customers')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('ADMIN')
 @Controller('customers')
 export class CustomersController {
   constructor(private readonly customersService: CustomersService) {}
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Post()
   createCustomer(@Body() createCustomerDto: CreateCustomerDto) {
     return this.customersService.createCustomer(createCustomerDto);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Get()
   findAllCustomers() {
     return this.customersService.findAllCustomers();
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Get(':id')
   findOneCustomer(@Param('id', ParseUUIDPipe) id: string) {
     return this.customersService.findOneCustomer(id);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Patch(':id')
   updateCustomer(
     @Param('id', ParseUUIDPipe) id: string,
@@ -54,8 +48,6 @@ export class CustomersController {
     return this.customersService.updateCustomer(id, updateCustomerDto);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Delete(':id')
   removeCustomer(@Param('id', ParseUUIDPipe) id: string) {
     return this.customersService.removeCustomer(id);

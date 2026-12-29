@@ -36,7 +36,6 @@ describe('AppointmentsService', () => {
     getBusyAppointments: vi.fn(),
     checkAvailability: vi.fn(),
     createAppointment: vi.fn(),
-    findAllAppointments: vi.fn(),
     findById: vi.fn(),
     findToday: vi.fn(),
     findPaged: vi.fn(),
@@ -579,11 +578,6 @@ describe('AppointmentsService', () => {
   });
 
   describe('listas vacías', () => {
-    it('findAllAppointments devuelve []', async () => {
-      repo.findAllAppointments.mockResolvedValue([]);
-      await expect(service.findAllAppointments()).resolves.toEqual([]);
-    });
-
     it('findToday devuelve []', async () => {
       repo.findToday.mockResolvedValue([]);
       await expect(service.findToday()).resolves.toEqual([]);

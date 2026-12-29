@@ -3,11 +3,14 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Request,
   UseGuards,
   ParseUUIDPipe,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { CreateAuthDto } from './dto/create-auth.dto';
@@ -86,6 +89,18 @@ export class AuthController {
   @Roles('ADMIN')
   findOneUser(@Param('id', ParseUUIDPipe) id: string) {
     return this.authService.findOneUser(id);
+  }
+
+  @ApiBearerAuth()
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  deleteUser(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Request() req: { user: AuthenticatedUser },
+  ) {
+    return this.authService.deleteUser(id, req.user.userId);
   }
 
   // Reset de contraseña por ADMIN. Devuelve la temporal una única vez.

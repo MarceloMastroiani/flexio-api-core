@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   NotFoundException,
 } from '@nestjs/common';
@@ -43,6 +44,7 @@ describe('AuthService', () => {
     findProfile: vi.fn(),
     findOneWithPassword: vi.fn(),
     updatePassword: vi.fn(),
+    deleteAccount: vi.fn(),
   };
 
   const jwtService = {
@@ -287,6 +289,49 @@ describe('AuthService', () => {
 
       await expect(service.resetPassword('x', {})).rejects.toBeInstanceOf(
         NotFoundException,
+      );
+    });
+  });
+
+  describe('deleteUser', () => {
+    it('rechaza que un ADMIN elimine su propia cuenta', async () => {
+      await expect(service.deleteUser('u1', 'u1')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(authRepository.deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it('elimina una cuenta existente', async () => {
+      authRepository.deleteAccount.mockResolvedValue({
+        status: 'deleted',
+        id: 'u2',
+      });
+
+      await expect(service.deleteUser('u2', 'admin')).resolves.toBeUndefined();
+      expect(authRepository.deleteAccount).toHaveBeenCalledWith('u2');
+    });
+
+    it('lanza 404 si la cuenta no existe', async () => {
+      authRepository.deleteAccount.mockResolvedValue({ status: 'not_found' });
+
+      await expect(service.deleteUser('u2', 'admin')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('lanza 409 si es el último ADMIN', async () => {
+      authRepository.deleteAccount.mockResolvedValue({ status: 'last_admin' });
+
+      await expect(service.deleteUser('u2', 'admin')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('lanza 409 si el empleado vinculado tiene historial (P2003)', async () => {
+      authRepository.deleteAccount.mockRejectedValue({ code: 'P2003' });
+
+      await expect(service.deleteUser('u2', 'admin')).rejects.toBeInstanceOf(
+        ConflictException,
       );
     });
   });

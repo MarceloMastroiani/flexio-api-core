@@ -1,7 +1,6 @@
 import {
   ConflictException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { CreateServiceDto } from './dto/create-service.dto';
@@ -13,26 +12,18 @@ export class ServicesService {
   constructor(private readonly serviceRepository: ServicesRepository) {}
 
   // Create a service
-  async createService(createServiceDto: CreateServiceDto) {
-    const newService =
-      await this.serviceRepository.createService(createServiceDto);
-
-    if (!newService) {
-      throw new InternalServerErrorException('Failed to create service');
-    }
-
-    return newService;
+  createService(createServiceDto: CreateServiceDto) {
+    return this.serviceRepository.createService(createServiceDto);
   }
 
   // Catálogo público: solo servicios activos
-  async findAllServices() {
-    const services = await this.serviceRepository.findAllServices();
-    return services.filter((service) => service.active);
+  findAllServices() {
+    return this.serviceRepository.findAllServices(true);
   }
 
   // Listado completo para administración (incluye inactivos)
-  async findAllServicesAdmin() {
-    return this.serviceRepository.findAllServices();
+  findAllServicesAdmin() {
+    return this.serviceRepository.findAllServices(false);
   }
 
   // Find a service by id
@@ -47,17 +38,8 @@ export class ServicesService {
   }
 
   // Update a service
-  async updateService(id: string, updateServiceDto: UpdateServiceDto) {
-    const updatedService = await this.serviceRepository.updateService(
-      id,
-      updateServiceDto,
-    );
-
-    if (!updatedService) {
-      throw new NotFoundException('Service not found');
-    }
-
-    return updatedService;
+  updateService(id: string, updateServiceDto: UpdateServiceDto) {
+    return this.serviceRepository.updateService(id, updateServiceDto);
   }
 
   async deleteService(id: string) {

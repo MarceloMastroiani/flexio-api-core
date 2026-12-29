@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -8,6 +9,7 @@ import {
 import { CreateAuthDto } from './dto/create-auth.dto';
 import { AuthRepository } from './auth.repository';
 import { User } from '../../generated/prisma/client';
+import { hasPrismaErrorCode } from '../common/prisma/prisma-error.util';
 import {
   comparePassword,
   generateTemporaryPassword,
@@ -131,28 +133,11 @@ export class AuthService {
   // USER
   // ============================================================
   async createUser(createAuthDto: CreateAuthDto) {
-    const newUser = await this.authRepository.create(createAuthDto);
-
-    if (!newUser) {
-      throw new HttpException(
-        'Failed to create user',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return newUser;
+    return this.authRepository.create(createAuthDto);
   }
 
   async findAllUsers() {
-    const users = await this.authRepository.findAll();
-
-    if (!users) {
-      throw new HttpException(
-        'Failed to find users',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
-    return users;
+    return this.authRepository.findAll();
   }
 
   async findOneUser(id: string) {
@@ -163,5 +148,37 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  async deleteUser(id: string, requesterId: string): Promise<void> {
+    if (id === requesterId) {
+      throw new BadRequestException('No podés eliminar tu propia cuenta');
+    }
+
+    try {
+      const result = await this.authRepository.deleteAccount(id);
+
+      switch (result.status) {
+        case 'not_found':
+          throw new NotFoundException('User not found');
+        case 'last_admin':
+          throw new ConflictException(
+            'No se puede eliminar el último usuario ADMIN',
+          );
+        case 'linked_non_staff':
+          throw new ConflictException(
+            'El usuario está vinculado a un empleado con un rol distinto de STAFF',
+          );
+        case 'deleted':
+          return;
+      }
+    } catch (error) {
+      if (hasPrismaErrorCode(error, 'P2003')) {
+        throw new ConflictException(
+          'El usuario está vinculado a un empleado con turnos o solicitudes asociadas',
+        );
+      }
+      throw error;
+    }
   }
 }

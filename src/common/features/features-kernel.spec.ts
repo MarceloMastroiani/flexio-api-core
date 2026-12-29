@@ -12,6 +12,7 @@ import { FeatureGuard } from './feature.guard';
 import { FeatureService } from './feature.service';
 import { FeaturesController } from './features.controller';
 import type { FeatureDescriptor } from './feature.types';
+import { envs } from '../configs/envs';
 
 function descriptor(
   overrides: Partial<FeatureDescriptor> = {},
@@ -128,9 +129,11 @@ describe('FeaturesController y provider de entorno', () => {
     });
   });
 
-  it('EnvFeatureEntitlementProvider refleja FEATURES_LICENSED vacío en tests', () => {
+  it('EnvFeatureEntitlementProvider refleja las features licenciadas del entorno', () => {
     const provider = new EnvFeatureEntitlementProvider();
-    expect(provider.isLicensed('ai_chat')).toBe(false);
-    expect(provider.listLicensed()).toEqual(new Set());
+    expect(provider.listLicensed()).toEqual(new Set(envs.featuresLicensed));
+    expect(provider.isLicensed('ai_chat')).toBe(
+      envs.featuresLicensed.includes('ai_chat'),
+    );
   });
 });

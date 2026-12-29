@@ -20,12 +20,12 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
 @ApiTags('cash')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('ADMIN')
 @Controller('cash')
 export class CashController {
   constructor(private readonly cashService: CashService) {}
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Post(':appointmentId')
   createPayments(
     @Param('appointmentId', ParseUUIDPipe) appointmentId: string,
@@ -34,15 +34,11 @@ export class CashController {
     return this.cashService.createPayments(appointmentId, createCashDto);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Get('payments/day')
   dailyPayments(@Query('date') date: string) {
     return this.cashService.dailyPayments(date);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Get('payments/cash-close')
   cashClose(@Query('date') date: string) {
     return this.cashService.getCashClose(date);
@@ -50,15 +46,11 @@ export class CashController {
 
   // ========================================================== //
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Get()
   findAllPayments() {
     return this.cashService.findAllPayments();
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Get('appointment/:appointmentId')
   findPaymentsByAppointmentId(
     @Param('appointmentId', ParseUUIDPipe) appointmentId: string,
@@ -66,15 +58,11 @@ export class CashController {
     return this.cashService.findByAppointmentId(appointmentId);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Get(':id')
   findOnePayment(@Param('id', ParseUUIDPipe) id: string) {
     return this.cashService.findById(id);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Patch(':id')
   updatePayment(
     @Param('id', ParseUUIDPipe) id: string,
@@ -83,8 +71,6 @@ export class CashController {
     return this.cashService.updatePayment(id, updateCashDto);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
   @Delete(':id')
   removePayment(@Param('id', ParseUUIDPipe) id: string) {
     return this.cashService.removePayment(id);

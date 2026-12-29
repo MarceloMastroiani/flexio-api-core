@@ -1,6 +1,9 @@
 import type { Logger } from '@nestjs/common';
 import type { ReportsCacheService } from '../cache/reports-cache.service';
-import { rangeIncludesToday, type DateRange } from './date-range.helper';
+import {
+  rangeIncludesToday,
+  type DateRange,
+} from '../../common/helpers/date-range.helper';
 
 const TTL_SECONDS = 300;
 const SLOW_MS = 1500;

@@ -31,34 +31,7 @@ export class NotificationsService {
     private readonly mail: MailService,
   ) {}
 
-  // Envia una confirmación de cita al cliente
-  async sendConfirmation(appointmentId: string): Promise<void> {
-    const appointment = await this.prisma.appointment.findUnique({
-      where: { id: appointmentId },
-      include: {
-        customer: true, // para el nombre y email del cliente
-        employee: true, // para el nombre del profesional
-        service: true, // para el nombre del servicio
-      },
-    });
-
-    if (!appointment || !appointment.customer.email) {
-      throw new Error('Appointment not found');
-    }
-
-    const { date, time } = formatDateTime(appointment.startsAt);
-
-    await this.mail.sendAppointmentConfirmation(appointment.customer.email, {
-      customerName: appointment.customer.name,
-      ...(appointment.service ? { serviceName: appointment.service.name } : {}),
-      employeeName: appointment.employee.name,
-      date,
-      time,
-    });
-  }
-
-  // Envia un recordatorio de cita al cliente
-  async sendReminder(appointmentId: string): Promise<void> {
+  private async loadAppointmentForEmail(appointmentId: string) {
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
       include: {
@@ -72,15 +45,29 @@ export class NotificationsService {
       throw new Error('Appointment not found');
     }
 
-    const { date, time } = formatDateTime(appointment.startsAt);
+    return {
+      email: appointment.customer.email,
+      data: {
+        customerName: appointment.customer.name,
+        ...(appointment.service
+          ? { serviceName: appointment.service.name }
+          : {}),
+        employeeName: appointment.employee.name,
+        ...formatDateTime(appointment.startsAt),
+      },
+    };
+  }
 
-    await this.mail.sendAppointmentReminder(appointment.customer.email, {
-      customerName: appointment.customer.name,
-      ...(appointment.service ? { serviceName: appointment.service.name } : {}),
-      employeeName: appointment.employee.name,
-      date,
-      time,
-    });
+  // Envia una confirmación de cita al cliente
+  async sendConfirmation(appointmentId: string): Promise<void> {
+    const { email, data } = await this.loadAppointmentForEmail(appointmentId);
+    await this.mail.sendAppointmentConfirmation(email, data);
+  }
+
+  // Envia un recordatorio de cita al cliente
+  async sendReminder(appointmentId: string): Promise<void> {
+    const { email, data } = await this.loadAppointmentForEmail(appointmentId);
+    await this.mail.sendAppointmentReminder(email, data);
   }
 
   // Envia el enlace de verificación de una reserva pública (aún no confirmada)

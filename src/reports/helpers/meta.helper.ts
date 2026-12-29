@@ -1,4 +1,4 @@
-import type { DateRange } from './date-range.helper';
+import type { DateRange } from '../../common/helpers/date-range.helper';
 import type { ReportMeta } from '../types/report-response.type';
 
 export function buildMeta(

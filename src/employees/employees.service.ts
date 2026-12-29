@@ -3,7 +3,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 
@@ -37,11 +36,10 @@ export class EmployeesService {
     const hashedPassword = await hashPassword(plainPassword);
 
     try {
-      const { employee } =
-        await this.employeesRepository.createEmployeeWithUser(
-          createEmployeeDto,
-          hashedPassword,
-        );
+      const employee = await this.employeesRepository.createEmployeeWithUser(
+        createEmployeeDto,
+        hashedPassword,
+      );
 
       return {
         ...employee,
@@ -80,16 +78,10 @@ export class EmployeesService {
     }
 
     try {
-      const newEmployee = await this.employeesRepository.createEmployee(
+      return await this.employeesRepository.createEmployee(
         { ...createEmployeeDto, email },
         userId,
       );
-
-      if (!newEmployee) {
-        throw new InternalServerErrorException('Failed to create employee');
-      }
-
-      return newEmployee;
     } catch (error) {
       if (hasPrismaErrorCode(error, 'P2002')) {
         throw new ConflictException('Ya existe un empleado con ese email');
@@ -128,25 +120,54 @@ export class EmployeesService {
   }
 
   async updateEmployee(id: string, updateEmployeeDto: UpdateEmployeeDto) {
-    const employee = await this.employeesRepository.updateEmployee(
-      id,
-      updateEmployeeDto,
-    );
+    try {
+      const employee = await this.employeesRepository.updateEmployee(
+        id,
+        updateEmployeeDto,
+      );
 
-    if (!employee) {
-      throw new NotFoundException('Employee not found');
+      if (!employee) {
+        throw new NotFoundException('Employee not found');
+      }
+
+      return employee;
+    } catch (error) {
+      if (hasPrismaErrorCode(error, 'P2002')) {
+        throw new ConflictException(
+          'Ya existe un usuario o empleado con ese email',
+        );
+      }
+      if (hasPrismaErrorCode(error, 'P2025')) {
+        throw new NotFoundException('Employee not found');
+      }
+      throw error;
     }
-
-    return employee;
   }
 
   async deleteEmployee(id: string) {
-    const deletedEmployee = await this.employeesRepository.deleteEmployee(id);
+    try {
+      const result = await this.employeesRepository.deleteEmployeeWithUser(id);
 
-    if (!deletedEmployee) {
-      throw new NotFoundException('Employee not found');
+      switch (result.status) {
+        case 'not_found':
+          throw new NotFoundException('Employee not found');
+        case 'linked_non_staff':
+          throw new ConflictException(
+            'El empleado está vinculado a una cuenta con un rol distinto de STAFF',
+          );
+        case 'deleted':
+          return result.employee;
+      }
+    } catch (error) {
+      if (hasPrismaErrorCode(error, 'P2003')) {
+        throw new ConflictException(
+          'El empleado tiene turnos o solicitudes asociadas y no se puede eliminar',
+        );
+      }
+      if (hasPrismaErrorCode(error, 'P2025')) {
+        throw new NotFoundException('Employee not found');
+      }
+      throw error;
     }
-
-    return deletedEmployee;
   }
 }

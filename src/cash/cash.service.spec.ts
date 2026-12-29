@@ -203,17 +203,7 @@ describe('CashService', () => {
   });
 
   describe('updatePayment y removePayment', () => {
-    it('404 al actualizar si no existe', async () => {
-      repo.getPaymentById.mockResolvedValue(null);
-
-      await expect(
-        service.updatePayment('p1', { amount: 100 }),
-      ).rejects.toBeInstanceOf(NotFoundException);
-      expect(repo.updatePayment).not.toHaveBeenCalled();
-    });
-
     it('404 al actualizar si Prisma devuelve P2025', async () => {
-      repo.getPaymentById.mockResolvedValue({ id: 'p1' });
       repo.updatePayment.mockRejectedValue({ code: 'P2025' });
 
       await expect(
@@ -222,7 +212,6 @@ describe('CashService', () => {
     });
 
     it('actualiza un pago existente', async () => {
-      repo.getPaymentById.mockResolvedValue({ id: 'p1' });
       repo.updatePayment.mockResolvedValue({ id: 'p1', amount: 100 });
 
       await expect(
@@ -230,17 +219,7 @@ describe('CashService', () => {
       ).resolves.toEqual({ id: 'p1', amount: 100 });
     });
 
-    it('404 al borrar si no existe', async () => {
-      repo.getPaymentById.mockResolvedValue(null);
-
-      await expect(service.removePayment('p1')).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
-      expect(repo.removePayment).not.toHaveBeenCalled();
-    });
-
     it('404 al borrar si Prisma devuelve P2025', async () => {
-      repo.getPaymentById.mockResolvedValue({ id: 'p1' });
       repo.removePayment.mockRejectedValue({ code: 'P2025' });
 
       await expect(service.removePayment('p1')).rejects.toBeInstanceOf(
@@ -249,7 +228,6 @@ describe('CashService', () => {
     });
 
     it('borra un pago existente', async () => {
-      repo.getPaymentById.mockResolvedValue({ id: 'p1' });
       repo.removePayment.mockResolvedValue({ id: 'p1' });
 
       await expect(service.removePayment('p1')).resolves.toEqual({ id: 'p1' });

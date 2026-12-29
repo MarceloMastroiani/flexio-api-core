@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { DateTime } from 'luxon';
-import { envs } from '../../common/configs/envs';
+import { envs } from '../configs/envs';
 
 export interface DateRange {
   /** Fecha local inclusiva, YYYY-MM-DD */

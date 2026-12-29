@@ -8,7 +8,7 @@ import {
 import { createHash, randomBytes } from 'node:crypto';
 import { BookingVerification } from '../../generated/prisma/client';
 import { envs } from '../common/configs/envs';
-import { isOverlapError } from '../appointments/helpers/prisma-error.helper';
+import { isOverlapError } from '../common/prisma/prisma-error.util';
 import { BookingVerificationRepository } from './booking-verification.repository';
 import {
   INVALID_VERIFICATION_MESSAGE,

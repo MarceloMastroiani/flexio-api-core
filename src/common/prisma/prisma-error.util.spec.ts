@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOverlapError } from './prisma-error.helper';
+import { isOverlapError } from './prisma-error.util';
 
 describe('isOverlapError', () => {
   it('detecta código 23P01 directo', () => {

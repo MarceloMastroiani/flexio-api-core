@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import { CustomersReportRepository } from '../repositories/customers-report.repository';
 import { ReportsCacheService } from '../cache/reports-cache.service';
-import { resolveRange } from '../helpers/date-range.helper';
+import { resolveRange } from '../../common/helpers/date-range.helper';
 import { buildMeta } from '../helpers/meta.helper';
 import { runReport } from '../helpers/run-report.helper';
 import { envs } from '../../common/configs/envs';

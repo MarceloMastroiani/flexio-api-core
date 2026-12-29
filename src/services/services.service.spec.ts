@@ -33,12 +33,11 @@ describe('ServicesService', () => {
     it('la lista pública solo trae servicios activos', async () => {
       repo.findAllServices.mockResolvedValue([
         { id: 's1', name: 'Corte', price: 6500, active: true },
-        { id: 's2', name: 'Color viejo', price: 9000, active: false },
       ]);
 
       const result = await service.findAllServices();
 
-      expect(repo.findAllServices).toHaveBeenCalled();
+      expect(repo.findAllServices).toHaveBeenCalledWith(true);
       expect(result).toEqual([
         { id: 's1', name: 'Corte', price: 6500, active: true },
       ]);

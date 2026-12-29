@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
+  NotFoundException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +35,7 @@ describe('EmployeesService', () => {
     findPublicEmployees: vi.fn(),
     findOneEmployee: vi.fn(),
     findByUserId: vi.fn(),
-    deleteEmployee: vi.fn(),
+    deleteEmployeeWithUser: vi.fn(),
     updateEmployee: vi.fn(),
   };
   const auth = { findOneUser: vi.fn() };
@@ -65,8 +66,9 @@ describe('EmployeesService', () => {
 
     it('crea usuario + empleado y no devuelve contraseña si la eligió el ADMIN', async () => {
       repo.createEmployeeWithUser.mockResolvedValue({
-        employee: { id: 'e1', name: 'Nito', userId: 'u1' },
-        user: { id: 'u1', email: 'nito@mail.com', role: 'STAFF' },
+        id: 'e1',
+        name: 'Nito',
+        userId: 'u1',
       });
 
       const result = await service.createEmployeeWithUser({
@@ -84,8 +86,9 @@ describe('EmployeesService', () => {
 
     it('genera y devuelve una contraseña temporal si no se envía', async () => {
       repo.createEmployeeWithUser.mockResolvedValue({
-        employee: { id: 'e1', name: 'Nito', userId: 'u1' },
-        user: { id: 'u1', email: 'nito@mail.com', role: 'STAFF' },
+        id: 'e1',
+        name: 'Nito',
+        userId: 'u1',
       });
 
       const result = await service.createEmployeeWithUser(dto);
@@ -230,6 +233,54 @@ describe('EmployeesService', () => {
       await expect(service.findPublicEmployees()).resolves.toEqual([
         { id: 'e1', name: 'Nito' },
       ]);
+    });
+  });
+
+  describe('updateEmployee', () => {
+    it('lanza 409 si el nuevo email ya está en uso', async () => {
+      repo.updateEmployee.mockRejectedValue({ code: 'P2002' });
+
+      await expect(
+        service.updateEmployee('e1', { email: 'ocupado@mail.com' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('lanza 404 si el empleado no existe', async () => {
+      repo.updateEmployee.mockResolvedValue(null);
+
+      await expect(
+        service.updateEmployee('e1', { name: 'Nito' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('deleteEmployee', () => {
+    it('devuelve el empleado eliminado junto con su usuario', async () => {
+      repo.deleteEmployeeWithUser.mockResolvedValue({
+        status: 'deleted',
+        employee: { id: 'e1', name: 'Nito' },
+      });
+
+      await expect(service.deleteEmployee('e1')).resolves.toEqual({
+        id: 'e1',
+        name: 'Nito',
+      });
+    });
+
+    it('lanza 404 si el empleado no existe', async () => {
+      repo.deleteEmployeeWithUser.mockResolvedValue({ status: 'not_found' });
+
+      await expect(service.deleteEmployee('e1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('lanza 409 si el empleado tiene turnos o verificaciones (P2003)', async () => {
+      repo.deleteEmployeeWithUser.mockRejectedValue({ code: 'P2003' });
+
+      await expect(service.deleteEmployee('e1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
     });
   });
 });

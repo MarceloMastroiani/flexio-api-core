@@ -11,6 +11,7 @@ import { hasPrismaErrorCode } from '../common/prisma/prisma-error.util';
 
 const UNIQUE_VIOLATION = 'P2002';
 const RECORD_NOT_FOUND = 'P2025';
+const PAYMENT_ALREADY_EXISTS = 'Este turno ya tiene un pago registrado';
 
 @Injectable()
 export class CashService {
@@ -32,7 +33,7 @@ export class CashService {
     }
 
     if (appointment.payment) {
-      throw new ConflictException('Appointment already has a payment');
+      throw new ConflictException(PAYMENT_ALREADY_EXISTS);
     }
 
     let amount = createCashDto.amount;
@@ -56,7 +57,7 @@ export class CashService {
       });
     } catch (error) {
       if (hasPrismaErrorCode(error, UNIQUE_VIOLATION)) {
-        throw new ConflictException('Appointment already has a payment');
+        throw new ConflictException(PAYMENT_ALREADY_EXISTS);
       }
       throw error;
     }
@@ -98,20 +99,8 @@ export class CashService {
 
   // Update a payment by its ID
   async updatePayment(id: string, updateCashDto: UpdateCashDto) {
-    const existing = await this.cashRepository.getPaymentById(id);
-    if (!existing) {
-      throw new NotFoundException('Payment not found');
-    }
-
     try {
-      const updatedPayment = await this.cashRepository.updatePayment(
-        id,
-        updateCashDto,
-      );
-      if (!updatedPayment) {
-        throw new NotFoundException('Payment not found');
-      }
-      return updatedPayment;
+      return await this.cashRepository.updatePayment(id, updateCashDto);
     } catch (error) {
       if (hasPrismaErrorCode(error, RECORD_NOT_FOUND)) {
         throw new NotFoundException('Payment not found');
@@ -122,17 +111,8 @@ export class CashService {
 
   // Remove a payment by its ID
   async removePayment(id: string) {
-    const existing = await this.cashRepository.getPaymentById(id);
-    if (!existing) {
-      throw new NotFoundException('Payment not found');
-    }
-
     try {
-      const removedPayment = await this.cashRepository.removePayment(id);
-      if (!removedPayment) {
-        throw new NotFoundException('Payment not found');
-      }
-      return removedPayment;
+      return await this.cashRepository.removePayment(id);
     } catch (error) {
       if (hasPrismaErrorCode(error, RECORD_NOT_FOUND)) {
         throw new NotFoundException('Payment not found');

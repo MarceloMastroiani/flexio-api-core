@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EmployeesReportRepository } from '../repositories/employees-report.repository';
 import { ReportsCacheService } from '../cache/reports-cache.service';
-import { resolveRange } from '../helpers/date-range.helper';
+import { resolveRange } from '../../common/helpers/date-range.helper';
 import { buildMeta } from '../helpers/meta.helper';
-import { pct } from '../helpers/money.helper';
+import { pct } from '../../common/helpers/money.helper';
 import {
   availableMinutesInRange,
   reservedMinutes,
